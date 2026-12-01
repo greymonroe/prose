@@ -185,7 +185,7 @@ takes it away. Settings ▸ Buttons turns the callouts off (the buttons' plain t
 |---|---|
 | Home | Bold, italic, underline, superscript, subscript; bullets and numbering; the styles gallery (Normal, Title, Heading 1–3, Quote), each shown as your journal or layout prints it: its font, size, bold or italic, heading colour and numbering, changing when you switch journal |
 | Insert | Picture, Table, Equation, Numbered Equation, Footnote, Link, Abstract, Page Break, Landscape Pages, Chapter from Paper (in a dissertation), Table from File, Value from File, Supplementary Information, Data File |
-| Layout | The journal (any of the 16 in mosaic, the lab's in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
+| Layout | The journal (any of the 16 in mosaic, the in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
 | References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Cross-reference, Abbreviations (the pane), List of Abbreviations |
 | Review | Track Changes, Accept, Reject, Previous/Next change, Accept All, Reject All, New Comment, Reply, Resolve, Delete, Compare, Combine, Annotated PDF, Response to Reviewers (and in a response: Update Line Numbers, Changes Shown; in its manuscript: Line Reference, Quote in Response) |
 | View | **Pages Beside** (the usual view: a clean column to type in, the real pages beside it, which you can hide) or **Print Layout** (pages as sheets), Typeset Pages, Navigation Pane, Compact Ribbon, Auto-Switch Tabs, Zoom (Zoom…, 100%, Page Width, Whole Page), Appearance (Light, Dark or the system's; the accent colour; White Page; Glass), Highlights (comments' and search matches' colours) |
@@ -445,7 +445,7 @@ Track Changes on doesn't flip tabs.
       references in the text read "Fig. 2b" ("Figure 2b" at the start of a sentence). mosaic's
       bioRxiv labels are bold lower-case a, b, c in 8 pt Helvetica, so Check and Relabel compare
       the figures from mosaic with those.
-  - **Two columns, as in the lab's template:** the title, authors, Abstract, Short summary and
+  - **Two columns:** the title, authors, Abstract, Short summary and
     Graphical abstract run across the page. From Introduction through Author contributions the
     text is in two columns, 3.375 in wide with 0.25 in between, starting on the same page. Figures,
     Tables, Supplemental Materials and References are one column again, from a new page.

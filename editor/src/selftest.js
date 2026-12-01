@@ -622,7 +622,7 @@ export async function scene(app, which) {
     if ((which === "cite-peek-ay") !== (app.prefs.citeView === "author-year")) await app.setCiteView(which === "cite-peek-ay" ? "author-year" : "journal");
     const t = (x) => schema.text(x);
     app.references = [
-      { id: "ling2024", type: "article-journal", title: "Growth slows in the shoot apical meristem of long-lived trees", author: [{ family: "Ling", given: "Wei" }, { family: "Ferguson", given: "Louise" }, { family: "Monroe", given: "J. Grey" }],
+      { id: "ling2024", type: "article-journal", title: "Growth slows in the shoot apical meristem of long-lived trees", author: [{ family: "Ling", given: "Wei" }, { family: "Okafor", given: "Grace" }, { family: "Park", given: "Dana" }],
         "container-title": "The Plant Cell", volume: "36", issue: "4", page: "1120-1135", issued: { "date-parts": [[2024]] }, DOI: "10.1093/plcell/koae001", PMID: "38000001" },
       { id: "darwin1859", type: "book", title: "On the Origin of Species", author: [{ family: "Darwin", given: "Charles" }], issued: { "date-parts": [[1859]] }, publisher: "John Murray", "publisher-place": "London" },
     ];

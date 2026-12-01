@@ -1,5 +1,5 @@
 """Two columns in the in-house bioRxiv template (house.json look.columns; prose.lua section 9), as
-the lab's Word file has them: the front matter one column across the page, the main text from the
+the template's Word file has them: the front matter one column across the page, the main text from the
 Introduction through Author contributions in two columns of 3.375 in, 0.25 in apart, and the end
 (Figures, Tables, Supplemental Materials, the References heading and list) one column. A figure or
 table at most a column wide sits in its column; a wider one spans both. Prose's pages (Typst), the

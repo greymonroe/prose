@@ -21,7 +21,7 @@ REFS = [
     {"id": "smith2024", "type": "article", "title": "Shade responses in a preprint", "author": [{"family": "Smith", "given": "Ann"}],
      "publisher": "bioRxiv", "issued": {"date-parts": [[2024, 11]]}, "DOI": "10.1101/2024.01.01.123"},
     {"id": "lee2019", "type": "chapter", "title": "Grafting", "author": [{"family": "Lee", "given": "Kim"}],
-     "editor": [{"family": "Ferguson", "given": "Louise"}], "container-title": "Sunflower Production Manual",
+     "editor": [{"family": "Okafor", "given": "Grace"}], "container-title": "Sunflower Production Manual",
      "publisher": "UC ANR", "issued": {"date-parts": [[2019]]}, "page": "45-60"},
 ]
 
@@ -53,7 +53,7 @@ def test_bibtex_reads_back_the_same_references_titles_as_they_are():
     assert back["muller2020"]["container-title"] == "Plant & Cell"
     assert back["muller2020"]["issued"]["date-parts"][0][:2] == [2020, 3]
     assert back["lee2019"]["container-title"] == "Sunflower Production Manual"
-    assert back["lee2019"]["editor"][0]["family"] == "Ferguson"
+    assert back["lee2019"]["editor"][0]["family"] == "Okafor"
     # (a preprint: its server as where it's published)
     assert back["smith2024"]["container-title"] == "bioRxiv"
 
