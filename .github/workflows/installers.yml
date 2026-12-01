@@ -196,18 +196,25 @@ jobs:
           PROSE_APP_DIR: ${{ runner.temp }}/Applications
       - name: Check the app and the installed copy of prose
         run: |
-          app="$RUNNER_TEMP/Applications/prose.app/Contents/MacOS/prose"
+          contents="$RUNNER_TEMP/Applications/prose.app/Contents"
+          app="$contents/MacOS/prose"
           test -x "$app"
-          # The environment's Python, linked into the app, runs from there so macOS names it prose
-          py="$RUNNER_TEMP/Applications/prose.app/Contents/MacOS/python"
-          test -L "$py"
+          # The app's program is labapp's launcher, which runs the environment's Python inside itself
+          # (so macOS names it prose); Resources/launcher.txt says which Python, its library and module
+          cat "$contents/Resources/launcher.txt"
+          grep -qx 'module=prose' "$contents/Resources/launcher.txt"
+          py="$(sed -n 's/^python=//p' "$contents/Resources/launcher.txt")"
+          lib="$(sed -n 's/^libpython=//p' "$contents/Resources/launcher.txt")"
+          test -x "$py" && test -f "$lib"
+          echo "PY=$py" >> "$GITHUB_ENV"
+          test "$(plutil -extract CFBundleName raw "$contents/Info.plist")" = prose
+          codesign --verify "$RUNNER_TEMP/Applications/prose.app"
           cd "$RUNNER_TEMP"   # away from the source folder, so the installed copy is the one tested
           "$py" -c "import prose, os; ui = os.path.join(os.path.dirname(prose.__file__), 'ui', 'index.html'); assert os.path.exists(ui), ui; assert 'site-packages' in prose.__file__, prose.__file__; print(prose.__file__, prose.__version__)"
-          "$py" -c "import Foundation; name = Foundation.NSBundle.mainBundle().infoDictionary()['CFBundleName']; assert name == 'prose', name"
       - name: The installed app opens its window with the editor in it
         timeout-minutes: 8
         run: |
-          py="$RUNNER_TEMP/Applications/prose.app/Contents/MacOS/python"
+          py="$PY"   # the environment's Python, from the app's launcher.txt (the step before)
           cd "$RUNNER_TEMP"
           PROSE_HOME="$(mktemp -d)" PROSE_CACHE="$(mktemp -d)" PROSE_SMOKE=1 PROSE_SMOKE_LIMIT=240 PYTHONUNBUFFERED=1 \
             "$py" -P -m prose 2>&1 | tee smoke.txt
@@ -215,7 +222,7 @@ jobs:
           grep -qx 'ERRORS \[\]' smoke.txt
       - name: Double-clicking a .pwf (or an older .prose) opens it in the installed app
         run: |
-          py="$RUNNER_TEMP/Applications/prose.app/Contents/MacOS/python"
+          py="$PY"   # the environment's Python, from the app's launcher.txt (the step before)
           cd "$RUNNER_TEMP"
           "$py" -c "
           import os
