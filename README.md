@@ -183,7 +183,7 @@ will be listed in this section.
 
 If prose helped you write your paper or thesis, please cite the version you used:
 
-> Davis, M. (2026). *prose* (Version 0.1.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24720189
+> Davis, M. (2026). *prose* (Version 0.2.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24720189
 
 <details>
 <summary>BibTeX</summary>
@@ -192,7 +192,7 @@ If prose helped you write your paper or thesis, please cite the version you used
 @software{Davis_prose_2026,
   author = {Davis, Matthew},
   title = {prose},
-  version = {0.1.0},
+  version = {0.2.0},
   year = {2026},
   month = {12},
   publisher = {Zenodo},
