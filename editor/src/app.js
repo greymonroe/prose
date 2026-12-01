@@ -4211,8 +4211,24 @@ export class App {
     if (this.sideBySide) return this.closeSideBySide();
     let any = !!this.comparison;
     if (!any) this.view.state.doc.descendants((n) => { if (!any && n.marks.some((m) => m.type === schema.marks.insertion || m.type === schema.marks.deletion)) any = true; return !any; });
-    if (!any) return this.flash("Side by Side shows a document's tracked changes as two versions: this one has none (Review ▸ Compare… compares it with another)", 7000);
+    if (!any) return this.sideBySideNothing();
     return this.openSideBySide();
+  }
+
+  // Side by Side on a document with no tracked changes: there is nothing to put next to it yet, so
+  // it's said (a dialog, not a line in the status bar), with the ways to get a second version
+  async sideBySideNothing() {
+    const history = this.historyOn() && !!this.settings.id;
+    const choice = await openDialog({ title: "Side by Side",
+      body: `<p>Side by Side puts two versions of a document next to each other. <b>${esc(this.name)}</b> has no tracked changes, so there is no second version to show yet.</p>
+        <p class="note">Compare it with another file${history ? ", or with one of its own checkpoints," : ""} and the two open side by side.</p>`,
+      width: 480, buttons: [{ label: "Cancel", value: null }, ...(history ? [{ label: "Compare with a Checkpoint…", value: "history" }] : []), { label: "Compare with a File…", value: "file", primary: true }] });
+    if (choice === "file") return this.compareWith(null, "beside");
+    if (choice === "history") {
+      if (this.prefs.compareView !== "beside") { this.prefs = { ...this.prefs, compareView: "beside" }; call("prefs_set", { compareView: "beside" }).catch(() => {}); }
+      return this.openHistory();
+    }
+    return null;
   }
 
   openSideBySide() {

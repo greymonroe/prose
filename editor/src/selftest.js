@@ -5532,10 +5532,18 @@ export async function runSelfTest(app) {
     await wait(300);
     const followed = !!app.sideBySide && app.sideBySide.count.textContent === "No differences";
     app.closeSideBySide();
+    // (a document with no tracked changes: the button says so in a dialog that offers to compare)
+    app.dirty = false;
+    await app.newDocument(true);
+    const none = app.toggleSideBySide();
+    const told = await settleDialog();
+    const said = !!told && /no tracked changes/.test(told.textContent) && [...told.querySelectorAll(".dialog-buttons button")].some((x) => /Compare with a File/.test(x.textContent)) && !app.sideBySide;
+    clickIn(told, "Cancel");
+    await none;
     app.prefs = { ...app.prefs, compareView: before };
     await call("prefs_set", { compareView: before }).catch(() => {});
     app.dirty = false;
-    const got = { asked, kept, sides, heads, marked, level, counted, first1, second, readOnly, tracked, again, followed };
+    const got = { asked, kept, sides, heads, marked, level, counted, first1, second, readOnly, tracked, again, followed, said };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, old, now });
   });
 
