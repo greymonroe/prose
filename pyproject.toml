@@ -19,6 +19,7 @@ dependencies = [
     "pikepdf>=10,<11",
     "pillow>=11",
     "cryptography>=44",   # (updates: the release key's signature)
+    "dulwich>=1.2,<2",
 ]
 
 [project.scripts]

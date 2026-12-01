@@ -128,6 +128,7 @@ as separate programs.
 | pikepdf | MPL-2.0 |
 | Pillow | MIT-CMU |
 | PyObjC (on a Mac, with pywebview) | MIT |
+| Dulwich | Apache-2.0 or GPL-2.0-or-later |
 | Qt for Python (PySide6, on Linux) | LGPL-3.0 |
 | Node.js and esbuild (only to build the editor) | MIT |
 | pytest (tests only) | MIT |

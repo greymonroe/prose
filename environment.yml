@@ -18,6 +18,7 @@ dependencies:
   - pikepdf=10.16        # the PDF's accessibility tags
   - pillow=13.0          # pictures
   - cryptography=50.0    # checks that an update was signed with the release key (prose/updates.py)
+  - dulwich=1.2          # History: each document's checkpoints, kept as a git repository
   - nodejs=26            # only to build the editor (editor/build.mjs) and run its tests
   - pytest               # the tests
   - pip
