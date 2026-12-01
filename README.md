@@ -14,6 +14,7 @@
   <a href="https://github.com/matthewwdavis/prose/releases/latest"><img src="https://img.shields.io/github/v/release/matthewwdavis/prose?label=version&color=2b5fc7" alt="Latest version"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2b5fc7" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-555" alt="macOS, Windows and Linux">
+  <a href="https://doi.org/10.5281/zenodo.24720189"><img src="https://zenodo.org/badge/DOI/10.5281/zenodo.24720189.svg" alt="DOI 10.5281/zenodo.24720189"></a>
 </p>
 
 <p align="center">
@@ -177,7 +178,7 @@ will be listed in this section.
 
 If prose helped you write your paper or thesis, please cite the version you used:
 
-> Davis, M. (2026). *prose* (Version 0.1.0) [Computer software]. https://github.com/matthewwdavis/prose
+> Davis, M. (2026). *prose* (Version 0.1.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.24720189
 
 <details>
 <summary>BibTeX</summary>
@@ -188,7 +189,9 @@ If prose helped you write your paper or thesis, please cite the version you used
   title = {prose},
   version = {0.1.0},
   year = {2026},
-  month = {11},
+  month = {12},
+  publisher = {Zenodo},
+  doi = {10.5281/zenodo.24720189},
   url = {https://github.com/matthewwdavis/prose}
 }
 ```
@@ -197,8 +200,8 @@ If prose helped you write your paper or thesis, please cite the version you used
 
 In prose, **Help ▸ Cite prose** copies the reference for the version you have, with BibTeX and RIS
 for a reference manager; GitHub's **Cite this repository** button (top right of this page) gives
-the same. Releases will get a DOI from Zenodo, to cite instead of the GitHub link once there is
-one.
+the same. The DOI, [10.5281/zenodo.24720189](https://doi.org/10.5281/zenodo.24720189), covers every version and always leads to
+the newest; version 0.1.0 on its own is [10.5281/zenodo.24720190](https://doi.org/10.5281/zenodo.24720190).
 
 ## License
 
