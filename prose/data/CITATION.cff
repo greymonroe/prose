@@ -13,7 +13,7 @@ authors:
   - family-names: Davis
     given-names: Matthew
     orcid: "https://orcid.org/0009-0004-8933-349X"
-version: "0.1.0"
+version: "0.2.0"
 date-released: "2026-12-01"
 doi: "10.5281/zenodo.24720189"
 identifiers:
