@@ -1,5 +1,11 @@
 {
  "owner": "matthewwdavis",
  "repo": "prose",
- "release_keys": []
+ "release_keys": [
+  {
+   "id": "655b9ff11d59bbbf",
+   "public": "lD8kxM8PnMSL3X2r8e/lVqSon76AO3cCpeutkm5KhPo=",
+   "note": "made 2026-12-01 on GM-Davis-MBP"
+  }
+ ]
 }
