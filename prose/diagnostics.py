@@ -49,8 +49,9 @@ def settings_shown(prefs: dict) -> dict:
             out[k] = v
         elif isinstance(v, str) and k in SAFE_TEXT:
             out[k] = v
-        elif k in ("view", "grammar") and isinstance(v, dict):
-            out[k] = {a: b for a, b in v.items() if isinstance(b, (bool, int, float)) or (isinstance(b, str) and (a in SAFE_TEXT or k == "view") and len(b) <= 20)}
+        elif k in ("view", "grammar", "history") and isinstance(v, dict):
+            # (History's are all switches and choices: "own", "monthly"…)
+            out[k] = {a: b for a, b in v.items() if isinstance(b, (bool, int, float)) or (isinstance(b, str) and (a in SAFE_TEXT or k in ("view", "history")) and len(b) <= 20)}
     left = sorted(k for k in (prefs or {}) if k not in out)
     if left:
         out["(not included)"] = left

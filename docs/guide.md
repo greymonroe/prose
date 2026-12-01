@@ -965,8 +965,8 @@ Track Changes on doesn't flip tabs.
     they followed (wherever you've moved it); where you both added something at the same place,
     yours comes first, and a new section after the new paragraphs, so nothing lands under someone
     else's new heading. prose knows the version a
-    Word file was made from: every Export as Word keeps it (named "Sent as Word", kept for good) and
-    stamps its id in the file. A file without the stamp (Google Docs drops it) asks which version it
+    Word file was made from: every Export as Word keeps it (named "Sent as Word", kept for good: a
+    named version, or with History on a named checkpoint) and stamps its id in the file. A file without the stamp (Google Docs drops it) asks which version it
     came from, the ones named when they were sent first.
   - **Google Docs:** File ▸ Copy for Google Docs… makes the Word file to upload and says how to bring
     it back (download it as Word, then Combine). With your own Google Cloud key (File ▸ Google Docs
@@ -1456,7 +1456,7 @@ Track Changes on doesn't flip tabs.
     stopped (each copy is offered once; File ▸ Recover Unsaved Changes… lists them all). Click
     **Open** (on the left) to see the changes, then save to keep them; **Delete** (on the right)
     throws them away.
-  - **Versions:** every save is also kept as a version on this computer. File ▸ Browse Versions
+  - **Versions** (while History, below, is off): every save is also kept as a version on this computer. File ▸ Browse Versions
     lists them by day and time, with word counts. **Open** puts one in place of the text as unsaved
     changes (save to make it the current one); **Save a Copy…** saves it as a file of its own;
     **Delete…** removes one (asked first), and **Delete Unnamed Versions…** all but the named ones;
@@ -1469,7 +1469,47 @@ Track Changes on doesn't flip tabs.
   - **Named versions:** File ▸ Name This Version keeps the document as it is now under a name
     ("Submitted to Nature") until you delete it; Browse Versions shows the name (and Named Versions
     Only), and Name… or Rename… names any other version.
+  - **History:** see below; with it on, checkpoints take the place of versions.
   - Saving itself is crash-safe: prose writes the whole new file before replacing the old one.
+- **History** (off until you turn it on in Settings ▸ History; File ▸ Save Checkpoint… offers to):
+  prose keeps checkpoints of each document on this computer, outside the file, so a file you send
+  has none of them in it.
+  - **Checkpoints:** one each time you save, and one every 10 minutes while you have unsaved
+    changes (every 5, 10 or 30 minutes, or never: Settings ▸ History). **File ▸ Save Checkpoint…**
+    (⌥⌘S) saves the document and keeps it with a note ("Sent to Sam for comments"); a checkpoint
+    with a note stays until you delete it. Older ones are thinned out: every one from the last
+    hour, then one an hour for a day, one a day for a month, one a week for a year, and one a month
+    after that (each step is a setting). If a checkpoint can't be kept (a full disk), the save still
+    happens and prose says so.
+  - **File ▸ History…** (⇧⌘H) lists the document's checkpoints by day, newest first, with their
+    notes and word counts (**While editing** and **Named only** choose which show). **Restore**
+    makes the one you choose the document as it is, and saves it: it's kept as a new checkpoint
+    ("Restored from …"), so nothing after it is lost and a restore can be undone by restoring the
+    one before. **Open as Copy…** saves a checkpoint as a document of its own and opens it; its
+    History starts with this document's, up to that checkpoint. **Name…** names a checkpoint;
+    **Delete…** removes one (asked first; the newest, which is the document as it is, stays).
+  - **Alternate versions:** **New Alternate Version…** starts another line of the document from the
+    checkpoint you choose (a shorter abstract, a version for another journal) and opens it; the
+    version open before stays as it was. Choose a version in the History panel to see its
+    checkpoints, and **Switch to This Version** to open it. **Rename…** renames one; **Delete
+    Version…** removes one you aren't in (**Bring Back a Version…** brings it back for 30 days).
+    Before Restore or a switch, your unsaved changes are kept as a checkpoint.
+  - **Renamed, moved or copied:** a renamed or moved file keeps its History. **Save As** gives the
+    new document a History that starts with the original's. A copy made in the Finder, the first
+    time it's saved, gets a History of its own that starts with the original's, or shares the
+    original's, or starts empty, or prose asks (Settings ▸ History).
+  - **Versions from before History:** the first time History is turned on, the versions prose kept
+    (File ▸ Browse Versions) are brought in with their dates, names and word counts, and stay in
+    their own folder as well. If prose has kept versions and History has never been set, it offers
+    once to turn History on. While History is on, File ▸ Name This Version and Browse Versions give
+    way to Save Checkpoint… and History…; turned off, they're back, and what History kept stays.
+  - **Google Docs and Word:** the copy that a Word file or Google Doc is made from ("Sent as Word",
+    "Sent to Google Docs") is a named checkpoint, and Combine finds it again by the id stamped in
+    the file, including copies sent before History was turned on.
+  - **Room:** the History panel and Settings ▸ History say how much space History takes. A figure
+    used by many checkpoints, or by several documents, is stored once. Settings ▸ History says so
+    when all of it passes 2 GB (a setting), and **Clean Up Now** thins out every document's
+    checkpoints by the rules and frees the room nothing uses any more.
   - **Pages and figures drawn one at a time:** prose draws the pages and the pictures of your
     figures one after another inside, never two at once, however fast you scroll through a long
     document full of figures. (Drawing two at once is what made prose quit unexpectedly before

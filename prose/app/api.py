@@ -9,11 +9,13 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
 
 from .. import __version__, datalinks, docfile, exporting, journalfigs, journals, languagetool, launchclock, libsync, mathpaste, pandoc_io, paperpile, recovery, refcheck, tools, versions, wordimport
+from .. import history as doc_history
 from .. import pictures as picture_files
 from ..citations import Citations
 from ..constants import APP_NAME, DOC_EXT, DOC_EXTS, DOC_KIND, MOSAIC_EXT, MOSAIC_EXTS, SETTINGS_DIR, doc_stem, with_doc_ext
@@ -118,6 +120,9 @@ class Api:
         self.lock = threading.Lock()
         self._prefs = None
         self.citations = Citations(self.prefs_get)
+        # History (File ▸ History…): each document's checkpoints, kept on this computer once it's switched
+        # on in Settings (prose/history.py); off, prose keeps its versions as before (versions.py)
+        self.history_service = doc_history.make_service(self.prefs_get, self.prefs_set, author=self._history_author)
         self._updater = None                   # updates.Updater, made when first needed
         self.restart_asked = False             # Restart Now: closing keeps the recovery copies
         self._recovered_at: dict[str, float] = {}   # (when each document's recovery copy was last kept)
@@ -565,12 +570,16 @@ class Api:
         return {"pandoc": pd, "references": refs, "paperpile": report}
 
     def save_document(self, doc_id: str, payload: dict, path: str | None = None, save_as: bool = False,
-                      expected: str | None = None, force: bool = False) -> dict | None:
-        """Save a document (asking where, for one never saved or for Save As). Each save is also kept
-        as a version (File ▸ Browse Versions), and the recovery copy goes. {"path", "name", "id",
-        "stamp"}. expected: the file's stamp when it was opened or last saved here; when the file has
-        changed since (synced from another computer, saved from another window), nothing is written
-        and {"conflict": True, "changed"} comes back, unless force."""
+                      expected: str | None = None, force: bool = False, history_choice: str | None = None) -> dict | None:
+        """Save a document (asking where, for one never saved or for Save As). Each save is also kept:
+        a checkpoint in History when it's on (File ▸ History…), else a version (File ▸ Browse
+        Versions); and the recovery copy goes. {"path", "name", "id", "stamp"}. expected: the file's
+        stamp when it was opened or last saved here; when the file has changed since (synced from
+        another computer, saved from another window), nothing is written and {"conflict": True,
+        "changed"} comes back, unless force. A Finder copy's first save with History on, when
+        Settings ▸ History says to ask whose history it takes: nothing is written, {"ask":
+        "duplicate", "path", "name"} comes back, and the editor saves again with history_choice
+        ("own", "share" or "empty")."""
         ws = self.workspace(doc_id)
         old = os.path.abspath(path) if path else None
         if path and not save_as and expected and not force:
@@ -585,33 +594,72 @@ class Api:
                 return None
             path = with_doc_ext(path)
         path = os.path.abspath(path)
-        # The document's id, for its versions: kept by renames and moves; new for a new file
+        name = os.path.splitext(os.path.basename(path))[0]
+        # The document's id, for its versions or its History: kept by renames and moves; new for a new file
         settings = dict(payload.get("settings") or {})
+        hist = self.history_service
+        on = hist.enabled()
+        history_error = None
+        carry = None   # (Save As with History on: the new document's history starts with the original's)
         if not settings.get("id") or (save_as and path != old):
+            if on and save_as and settings.get("id"):
+                carry = settings["id"]
             settings["id"] = uuid.uuid4().hex
-        else:
+        elif on:
+            # (History says which id the file carries: the same, or for a Finder copy's first save a
+            # new one by Settings ▸ History's rule, its history starting at the checkpoint it's a copy of)
+            got = None
+            try:
+                with tempfile.TemporaryDirectory(prefix="prose-history-") as tmp:
+                    got = hist.prepare_save(settings["id"], path, lambda: doc_history.file_files(path, tmp),
+                                            id_at=docfile.read_id, choice=history_choice)
+            except Exception as exc:   # noqa: BLE001 (saving goes on; the editor says History couldn't keep it)
+                history_error = str(exc) or type(exc).__name__
+                hist.note(f"no id from History ({type(exc).__name__}): the file's kept")
+            if got and got["ask"]:
+                return {"ask": "duplicate", "path": path, "name": name}
+            if got:
+                settings["id"] = got["doc"]
+            if (not got or got["status"] == "new") and self._copied_before_history(settings["id"], path):
+                settings["id"] = uuid.uuid4().hex   # (History doesn't know it yet: the versions' rule, below)
+        elif self._copied_before_history(settings["id"], path):
             # (a copy of the file, a Finder duplicate, starts a history of its own the first time it's
             # saved: its id's last save was as another file, still there with this id)
-            try:
-                last = versions.last_path(settings["id"])
-            except ValueError:
-                last = None
-            if last and os.path.abspath(last) != path and os.path.isfile(last) and docfile.read_id(last) == settings["id"]:
-                settings["id"] = uuid.uuid4().hex
+            settings["id"] = uuid.uuid4().hex
         markdown = pandoc_io.json_to_md(payload["pandoc"])
         docfile.save(path, markdown, payload.get("review") or {"comments": {}}, payload.get("references") or [],
                      settings, ws.assets, payload.get("assets") or [], payload["pandoc"])
         self._remember(path)
-        name = os.path.splitext(os.path.basename(path))[0]
         version_error = None
-        try:
-            versions.keep(settings["id"], {**payload, "settings": settings}, path, name, ws.assets)
-        except Exception as exc:   # noqa: BLE001 (the save itself worked: the editor says it couldn't keep a version)
-            version_error = str(exc) or type(exc).__name__
-            print(f"Couldn't keep a version: {exc}", file=sys.stderr, flush=True)
+        if on:
+            try:
+                if carry and hist.store.record(carry):
+                    hist.store.fork(carry, settings["id"], path=path, name=name)
+                hist.saved(settings["id"], path, doc_history.files(payload, settings, ws.assets),
+                           words=payload.get("words"), name=name)
+            except Exception as exc:   # noqa: BLE001 (the save itself worked: the editor says it couldn't keep a checkpoint)
+                history_error = str(exc) or type(exc).__name__
+                hist.note(f"no checkpoint of a save ({type(exc).__name__})")
+        else:
+            try:
+                versions.keep(settings["id"], {**payload, "settings": settings}, path, name, ws.assets)
+            except Exception as exc:   # noqa: BLE001 (the save itself worked: the editor says it couldn't keep a version)
+                version_error = str(exc) or type(exc).__name__
+                print(f"Couldn't keep a version: {exc}", file=sys.stderr, flush=True)
         recovery.discard(doc_id)
         return {"path": path, "name": name, "id": settings["id"], "stamp": datalinks.stamp(path),
-                **({"versionError": version_error} if version_error else {})}
+                **({"versionError": version_error} if version_error else {}),
+                **({"historyError": history_error} if history_error else {})}
+
+    @staticmethod
+    def _copied_before_history(doc_uid: str, path: str) -> bool:
+        """Whether a document is a Finder copy by its versions (versions.py): its id's last save was
+        as another file, still there with the same id."""
+        try:
+            last = versions.last_path(doc_uid)
+        except ValueError:
+            last = None
+        return bool(last and os.path.abspath(last) != path and os.path.isfile(last) and docfile.read_id(last) == doc_uid)
 
     # A manuscript and its Supplementary Information in files of their own, linked to each other
     # (editor/src/supplement.js)
@@ -757,7 +805,22 @@ class Api:
             recovery._log(f"{doc_id}: no copy kept ({type(exc).__name__}: {exc})")
             raise
         self._recovered_at[doc_id] = time.time()
+        self._history_while_editing(ws, payload, path, name)
         return True
+
+    def _history_while_editing(self, ws, payload: dict, path: str | None, name: str) -> dict | None:
+        """With History on, unsaved editing also kept as a checkpoint every few minutes (Settings ▸
+        History): asked each time a recovery copy is written. Its entry, or None."""
+        hist = self.history_service
+        uid = (payload.get("settings") or {}).get("id")
+        try:
+            if not uid or not hist.editing_due(uid) or doc_history.unsaved_copy(hist, uid, path):
+                return None
+            return hist.editing(uid, doc_history.files(payload, payload["settings"], ws.assets),
+                                words=payload.get("words"), name=name or None)
+        except Exception as exc:   # noqa: BLE001 (the recovery copy is kept all the same)
+            hist.note(f"no checkpoint while editing ({type(exc).__name__})")
+            return None
 
     def recovery_discard(self, doc_id: str) -> bool:
         recovery.discard(doc_id)
@@ -786,15 +849,34 @@ class Api:
         recovery.discard(session)
         return True
 
-    # Versions (versions.py): each save, kept on this Mac
+    # Versions (versions.py): each save, kept on this Mac, while History is off. With History on,
+    # what the editor keeps by name (Sent to Google Docs, Sent as Word) is a named checkpoint there,
+    # and found again by its id either way: prose's earlier versions keep their ids in History
     def versions_list(self, doc_uid: str) -> dict:
+        """A document's versions, newest first: {"versions": [{"id", "t", "words", "name", "path",
+        "label"}], "bytes"}. With History on and the document in it, its checkpoints (the version of
+        it open now), the named ones' names as labels."""
+        hist = self.history_service
+        if hist.enabled() and doc_uid and hist.store.record(doc_uid):
+            return {"versions": [{"id": e["id"], "t": e["t"], "words": e.get("words"), "name": e.get("name"), "path": None,
+                                  "label": e["note"] if e.get("named") else None} for e in hist.store.entries(doc_uid)],
+                    "bytes": 0, "history": True}
         return versions.listing(doc_uid)
 
     def keep_version(self, doc_id: str, doc_uid: str, payload: dict, label: str, path: str | None = None, name: str = "") -> str | None:
-        """The document as it is now kept as a named version (kept for good): "Sent as Word". Its id."""
+        """The document as it is now kept by name, until deleted: "Sent as Word". Its id: a named
+        checkpoint with History on, else a named version."""
         if not doc_uid:
             return None
-        entry = versions.keep(doc_uid, payload, path or "", name, self.workspace(doc_id).assets, label=label)
+        ws = self.workspace(doc_id)
+        hist = self.history_service
+        if hist.enabled():
+            # (its file's path not given: a Finder copy not saved yet mustn't move the original's history)
+            settings = {**(payload.get("settings") or {}), "id": doc_uid}
+            entry = hist.checkpoint(doc_uid, doc_history.files(payload, settings, ws.assets), note=label,
+                                    words=payload.get("words"), name=name or None)
+            return entry["id"]
+        entry = versions.keep(doc_uid, payload, path or "", name, ws.assets, label=label)
         return entry["id"]
 
     def name_version(self, doc_uid: str, vid: str, label: str | None) -> bool:
@@ -806,8 +888,23 @@ class Api:
 
     def version_pandoc(self, doc_id: str, doc_uid: str, vid: str) -> dict:
         """A version's text (pandoc JSON) and comments, its figures copied into this document's."""
-        got = versions.load(doc_uid, vid, self.workspace(doc_id).assets)
+        got = self._kept(doc_uid, vid, self.workspace(doc_id).assets)
         return {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}}}
+
+    def _kept(self, doc_uid: str, vid: str, assets_dir: str) -> dict:
+        """What was kept under an id, its figures put into assets_dir: a checkpoint in History or a
+        version (versions.py), whichever has it (History first while it's on)."""
+        hist = self.history_service
+        from_history = lambda: doc_history.parts(hist, doc_uid, vid, assets_dir)   # noqa: E731
+        from_versions = lambda: versions.load(doc_uid, vid, assets_dir)   # noqa: E731
+        ways = [from_history, from_versions] if hist.enabled() else [from_versions] + ([from_history] if hist.exists() else [])
+        for i, way in enumerate(ways):
+            try:
+                return way()
+            except (doc_history.HistoryError, OSError, ValueError, KeyError):
+                if i == len(ways) - 1:
+                    raise
+        raise ValueError("not kept")
 
     # Google Docs, automatically (gdrive.py): your own Google Cloud key, signed in once
     def google_status(self) -> dict:
@@ -889,6 +986,84 @@ class Api:
         finally:
             tmp.close()
         return {"path": os.path.abspath(path)}
+
+    # History (prose/history.py): File ▸ History…, File ▸ Save Checkpoint…, Settings ▸ History. The
+    # panel and its settings are labapp's (web/history.js), shared with mosaic; its calls come here
+    def history(self, action: str, payload: dict | None = None):
+        """The History panel's and Settings' calls (_labapp/historyservice.py's handle)."""
+        return self.history_service.handle(action, payload or {})
+
+    def _history_author(self) -> str | None:
+        """Who checkpoints are made by: your name from File ▸ Your Details…, else Settings'."""
+        prefs = self.prefs_get()
+        return ((prefs.get("letterhead") or {}).get("name") or prefs.get("user_name") or "").strip() or None
+
+    def _history_files(self, doc_id: str, payload: dict) -> tuple[str | None, dict]:
+        settings = dict(payload.get("settings") or {})
+        return settings.get("id"), doc_history.files(payload, settings, self.workspace(doc_id).assets)
+
+    def history_checkpoint(self, doc_id: str, payload: dict, note: str | None, path: str | None = None, name: str = "") -> dict:
+        """File ▸ Save Checkpoint…: the document as it is now, with a note (kept until deleted). Its entry."""
+        uid, files = self._history_files(doc_id, payload)
+        if not uid:
+            raise doc_history.HistoryError("Save the document first: History keeps checkpoints of saved documents.")
+        return self.history_service.checkpoint(uid, files, (note or "").strip() or None, path=path,
+                                               words=payload.get("words"), name=name or None)
+
+    def history_keep_unsaved(self, doc_id: str, payload: dict, path: str | None = None, name: str = "") -> dict | None:
+        """Before the History panel changes what's open (Restore, another alternate version): the
+        unsaved work kept as a checkpoint first, so it's in History. Its entry, or None."""
+        hist = self.history_service
+        uid, files = self._history_files(doc_id, payload)
+        if not uid or not hist.enabled() or doc_history.unsaved_copy(hist, uid, path):
+            return None
+        return hist.editing(uid, files, words=payload.get("words"), name=name or None)
+
+    def history_load(self, doc_id: str, doc_uid: str, cid: str) -> dict:
+        """A checkpoint to put in the editor in place of the document (after Restore, or a switch of
+        alternate version): {"pandoc", "review", "references", "settings", "assets"}, its figures in
+        the working copy. The document keeps its own id (a checkpoint from before a Save As or a
+        copy has the original's)."""
+        got = doc_history.parts(self.history_service, doc_uid, cid, self.workspace(doc_id).assets)
+        got["settings"] = {**(got.get("settings") or {}), "id": doc_uid}
+        return got
+
+    def history_open_copy(self, doc_uid: str, cid: str, suggested: str, path: str | None = None) -> dict | None:
+        """History ▸ Open as Copy…: a checkpoint saved as a document of its own (asking where), with
+        a new id and the original's history up to that checkpoint. {"path", "name", "id"}, or None
+        when cancelled."""
+        path = path or self._dialog_save(doc_stem(suggested or "Copy") + DOC_EXT, SAVE_TYPES)
+        if not path:
+            return None
+        path = os.path.abspath(with_doc_ext(path))
+        name = os.path.splitext(os.path.basename(path))[0]
+        hist = self.history_service
+        tmp = Workspace()
+        try:
+            got = doc_history.parts(hist, doc_uid, cid, tmp.assets)
+            new = doc_history.new_id()
+            settings = {**(got.get("settings") or {}), "id": new}
+            docfile.save(path, pandoc_io.json_to_md(got["pandoc"]), got.get("review") or {"comments": {}},
+                         got.get("references") or [], settings, tmp.assets, got["assets"], got["pandoc"])
+        finally:
+            tmp.close()
+        try:
+            hist.store.fork(doc_uid, new, at=cid, path=path, name=name)
+        except doc_history.HistoryError as exc:   # (the copy is saved all the same; its history starts with it)
+            hist.note(f"a copy's history not carried ({type(exc).__name__})")
+        self._remember(path)
+        return {"path": path, "name": name, "id": new}
+
+    def history_offer(self) -> dict:
+        """The one-time offer to switch History on, for someone whose prose kept versions before it
+        and who has never set it: {"due", "documents", "versions"}. Once due, it's counted as made."""
+        prefs = self.prefs_get()
+        if prefs.get("history") is not None or prefs.get("historyOffered"):
+            return {"due": False, "documents": 0, "versions": 0}
+        got = doc_history.earlier_versions()
+        if got["versions"]:
+            self.prefs_set({"historyOffered": True})
+        return {"due": bool(got["versions"]), **got}
 
     # 3. The typeset pages
     def render(self, doc_id: str, pandoc: dict, blocks: list, settings: dict, references: list) -> dict:

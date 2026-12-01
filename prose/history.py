@@ -1,0 +1,132 @@
+"""History (File ▸ History…): checkpoints of each document, kept on this computer by the shared
+History service (_labapp/historyservice.py; its store, a git repository, _labapp/history.py) in
+SETTINGS_DIR/history. Off until it's switched on (Settings ▸ History); while it's off prose keeps
+its earlier versions as before (versions.py), and once it's on those are brought in and new ones go
+to History instead.
+
+A checkpoint holds the document as a save writes it (_labapp/historyimport.py's layout, the same as
+the versions brought in): document.json (the text, pandoc JSON), review.json, references.json,
+settings.json (with the document's id) and assets/<name>, each figure once.
+
+The document's id is its settings.json's "id" (docfile.py), kept by renames and moves: the store
+follows the file. Save As starts a new id whose history starts with the original's; a copy made in
+the Finder, the first time it's saved, gets one by the person's rule (Settings ▸ History).
+"""
+from __future__ import annotations
+
+import os
+
+from . import constants, docfile, pandoc_io
+from ._labapp import historyimport
+from ._labapp.history import HistoryError, new_document_id   # noqa: F401 (the API's)
+from ._labapp.historyservice import HistoryService
+from ._labapp.kept import read_json, same_path
+
+PARTS = ("pandoc", "review", "references", "settings", "assets")
+# What docfile.save adds to a document's settings.json, left out of a checkpoint's (a save would
+# change them; the versions brought in from before History don't have them)
+FILE_ONLY = ("format", "markdown_sha256")
+
+
+def root() -> str:
+    return os.path.join(constants.SETTINGS_DIR, "history")
+
+
+def versions_root() -> str:
+    """Where prose kept its earlier versions (versions.py): read, never changed, by the import."""
+    return os.path.join(constants.SETTINGS_DIR, "versions")
+
+
+def make_service(prefs_get, prefs_set, author=None) -> HistoryService:
+    """prose's one History service: its settings in prefs["history"], its log prose's."""
+    from . import diagnostics
+    return HistoryService(
+        root(), "prose",
+        prefs_get=lambda: prefs_get().get("history"),
+        prefs_set=lambda rules: prefs_set({"history": rules}),
+        author=author, log=diagnostics.note,
+        importer=lambda store, progress: historyimport.import_prose(store, versions_root(), progress))
+
+
+def files(payload: dict, settings: dict, assets_dir: str) -> dict:
+    """A checkpoint's files for the document as the editor sends it (what a save writes), with its
+    settings (the id in them)."""
+    parts = {k: payload.get(k) for k in PARTS}
+    parts["settings"] = settings
+    return historyimport.prose_files(parts, assets_dir)
+
+
+def file_files(path: str, assets_dir: str) -> dict | None:
+    """A document file's checkpoint files as it is on disk (its figures copied into assets_dir), or
+    None when it can't be read: for a Finder copy's first save, to start its history at the
+    checkpoint it's a copy of."""
+    if not path or not os.path.isfile(path):
+        return None
+    try:
+        got = docfile.load(path, assets_dir)
+    except (docfile.DocumentError, OSError, ValueError):
+        return None
+    settings = {k: v for k, v in (got["settings"] or {}).items() if k not in FILE_ONLY}
+    parts = {"pandoc": got["pandoc"] or pandoc_io.md_to_json(got["markdown"]), "review": got["review"],
+             "references": got["references"], "settings": settings,
+             "assets": sorted(os.listdir(assets_dir)) if os.path.isdir(assets_dir) else []}
+    return historyimport.prose_files(parts, assets_dir)
+
+
+def parts(service: HistoryService, doc: str, cid: str, assets_dir: str) -> dict:
+    """A checkpoint's parts ({"pandoc", "review", "references", "settings", "assets"}), its figures
+    put into assets_dir (those already there stay: they're named by their content)."""
+    store = service.store
+    blobs = store.files(doc, cid)
+    data = lambda n: store.repo.object_store[blobs[n]].data   # noqa: E731
+    for n in ("document.json", "review.json", "references.json", "settings.json"):
+        if n not in blobs:
+            raise HistoryError(f"That checkpoint has no {n}.")
+    got = historyimport.prose_parts(data)
+    got["assets"] = []
+    os.makedirs(assets_dir, exist_ok=True)
+    for n in sorted(blobs):
+        if not n.startswith("assets/"):
+            continue
+        name = n.split("/", 1)[1]
+        got["assets"].append(name)
+        dest = os.path.join(assets_dir, name)
+        body = data(n)
+        if os.path.isfile(dest) and os.path.getsize(dest) == len(body):
+            continue   # (named by its content: the same figure)
+        # (a new file put in place, never written into: the working copy's figures are hard links)
+        tmp = f"{dest}.{os.getpid()}.tmp"
+        with open(tmp, "wb") as fh:
+            fh.write(body)
+        os.replace(tmp, dest)
+    return got
+
+
+def unsaved_copy(service: HistoryService, doc: str, path: str | None) -> bool:
+    """Whether the document open at `path` is a copy of another file (a Finder duplicate) not saved
+    yet: the file its history was last saved as is still there, with the same id. Until its first
+    save settles whose history it is (Settings ▸ History), nothing of it goes into the original's."""
+    if not doc or not path or not service.exists():
+        return False
+    rec = service.store.record(doc)
+    old = (rec or {}).get("path")
+    if not old or same_path(old) == same_path(path) or not os.path.exists(old):
+        return False
+    return docfile.read_id(old) == doc
+
+
+def earlier_versions() -> dict:
+    """How many documents and versions prose kept before History (versions.py's folder):
+    {"documents", "versions"}."""
+    top = versions_root()
+    docs = versions = 0
+    for name in os.listdir(top) if os.path.isdir(top) else []:
+        index = read_json(os.path.join(top, name, "index.json"), [])
+        if isinstance(index, list) and index:
+            docs += 1
+            versions += len(index)
+    return {"documents": docs, "versions": versions}
+
+
+def new_id() -> str:
+    return new_document_id()

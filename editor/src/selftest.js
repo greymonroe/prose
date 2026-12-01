@@ -255,6 +255,34 @@ export async function scene(app, which) {
     await new Promise((r) => setTimeout(r, 100));
     document.querySelector('#ribbon [data-tip-name="Thesaurus"]')?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 900));
+  } else if (which === "history" || which === "history-dark" || which === "history-settings") {
+    // File ▸ History…: a document with saves, a named checkpoint and an alternate version (history,
+    // history-dark); Settings ▸ History switched on (history-settings). Left open for the picture
+    await app.setTheme({ theme: which === "history-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+    const t = (x) => schema.text(x), dir = await call("selftest_dir");
+    await call("history", "set_settings", { changes: { enabled: true } });
+    await app.historyChanged();
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area in etiolated trees")), N.paragraph.create(null, t("Etiolated trees grow tall."))]));
+    app.path = `${dir}/history-scene.pwf`;
+    app.name = "history-scene";
+    await app.save(false);
+    for (const [words, note] of [["Leaves are green in spring.", "Sent to Sam for comments"], ["Shoots grow from the base.", null], ["Roots were weighed dry.", null]]) {
+      v.dispatch(v.state.tr.insert(v.state.doc.content.size, N.paragraph.create(null, t(words))));
+      await app.save(false);
+      if (note) await call("history_checkpoint", app.docId, app.payload(v.state.doc), note, app.path, app.name);
+    }
+    await call("history", "new_version", { doc: app.settings.id, name: "Shorter abstract", switch: false });
+    if (which === "history-settings") app.citationSources();
+    else {
+      app.openHistory();
+      for (let i = 0; i < 100 && document.querySelectorAll(".labapp-history-row").length < 3; i++) await new Promise((r) => setTimeout(r, 50));
+      document.querySelectorAll(".labapp-history-row")[1]?.click();
+      document.querySelector(".history-dialog .dialog-buttons, dialog[open] .dialog-buttons button")?.blur?.();
+    }
+    if (which === "history-settings") {
+      for (let i = 0; i < 100 && !document.querySelector(".history-slot [data-key]"); i++) await new Promise((r) => setTimeout(r, 50));
+      document.querySelector(".history-slot")?.scrollIntoView({ block: "start" });
+    }
   } else if (which === "author-block") {
     // The author block made from Document Info, on a copy of a document with typed author lines put
     // in the cache folder as author-draft.prose (PROSE_CACHE): read in on opening, with its note
@@ -2723,6 +2751,161 @@ export async function runSelfTest(app) {
     const deleted = after.length === vs.length && !after.some((x) => x.id === first.id);
     const got = { newestFirst, older, copied, now, sized: list.bytes > 0, lastHasNone, askedFirst, deleted };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, n: vs.length });
+  });
+
+  // History (File ▸ History…, prose/history.py; the panel is labapp's web/history.js): on for these
+  // checks only and off again after them, so the checks after find Browse Versions as before
+  const topDialog = () => [...document.querySelectorAll("dialog[open]")].pop() || null;
+  const clickIn = (dlg, label) => { const b = [...(dlg?.querySelectorAll("button") || [])].find((x) => x.textContent.trim() === label); b?.click(); return !!b; };
+  const untilTrue = async (fn, ms = 8000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await fn()) return true; await wait(40); } return !!(await fn()); };
+  const historyImported = async () => { for (let i = 0; i < 900; i++) { const got = await call("history", "import", {}); if (!got.running) return got; await wait(50); } return null; };
+  const historySwitch = async (on) => { await call("history", "set_settings", { changes: { enabled: on } }); await app.historyChanged(); if (on) await historyImported(); };
+  const fileItems = () => app.menuSpec()[0].items.filter((x) => x && x.title);
+
+  await check("History: offered once to someone with versions kept before it (never set); turned on, it brings them in with their ids and dates, and the File menu has Save Checkpoint… (⌥⌘S) and History… (⇧⌘H) in place of Name This Version and Browse Versions", async () => {
+    const r = {};
+    await ensureSaved("history-offer-alone");   // (run alone: a document with a version)
+    if (app.dirty) await app.save(false);
+    const before = (await call("versions_list", app.settings.id)).versions;
+    const offMenu = fileItems().map((x) => x.title);
+    r.offMenu = offMenu.includes("Browse Versions…") && offMenu.includes("Name This Version…") && offMenu.includes("History…") && offMenu.includes("Save Checkpoint…");
+    try {
+      const p = app.offerHistory();
+      const dlg = await settleDialog();
+      r.offered = !!dlg && /Turn On History/.test(dlg.textContent) && /earlier version/.test(dlg.textContent);
+      clickIn(dlg, "Turn On History");
+      r.on = (await p) === true && app.historyOn();
+      r.imported = !!(await historyImported());
+      const entries = (await call("history", "list", { doc: app.settings.id })).entries;
+      r.brought = before.length > 0 && before.every((x) => entries.some((e) => e.id === x.id && Math.abs(e.t - x.t) < 0.01));
+      const items = fileItems(), titles = items.map((x) => x.title);
+      r.onMenu = !titles.includes("Browse Versions…") && !titles.includes("Name This Version…")
+        && items.find((x) => x.title === "History…")?.keys === "⇧⌘H" && items.find((x) => x.title === "Save Checkpoint…")?.keys === "⌥⌘S";
+      r.once = (await call("history_offer")).due === false;
+    } finally { await historySwitch(false); }
+    r.offAgain = fileItems().some((x) => x.title === "Browse Versions…");
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  });
+
+  await check("File ▸ History…: Save Checkpoint… keeps the document with a note; the panel lists it under its day; Restore brings it back as the newest checkpoint and saves the file (what came after stays); a new alternate version starts from an older checkpoint, switching back opens the other's newest; Open as Copy… writes a checkpoint as a new document with its history", async () => {
+    const r = {};
+    await ensureSaved("history-panel-alone");
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      endText("History base.");
+      await app.save(false);
+      const origPath = app.path, uid = app.settings.id;
+      // Save Checkpoint…: a note asked for
+      let p = app.saveCheckpoint();
+      let dlg = await settleDialog();
+      r.asked = !!dlg && /Save Checkpoint/.test(dlg.textContent);
+      dlg.querySelector("input").value = "Before the big edit";
+      clickIn(dlg, "OK");
+      const named = await p;
+      r.named = !!named && named.named && named.note === "Before the big edit";
+      endText("Big edit.");
+      await app.save(false);
+      // The panel: newest first, under Today
+      p = app.openHistory();
+      dlg = await settleDialog();
+      const panel = () => dlg.querySelector(".labapp-history");
+      const rows = () => [...(panel()?.querySelectorAll(".labapp-history-row") || [])];
+      await untilTrue(() => rows().length >= 2);
+      const titles = rows().map((x) => x.querySelector(".labapp-history-title").textContent);
+      r.listed = titles[0] === "Saved" && titles.includes("Before the big edit") && panel().querySelector(".labapp-history-day")?.textContent === "Today";
+      const n = (await call("history", "list", { doc: uid })).entries.length;
+      // Restore the named one: asked first, then in the editor and saved
+      rows().find((x) => x.dataset.id === named.id).click();
+      panel().querySelector('[data-act="restore"]').click();
+      let ask = null;
+      await untilTrue(() => (ask = topDialog()) !== dlg);
+      r.restoreAsked = /Make the checkpoint/.test(ask?.textContent || "");
+      clickIn(ask, "OK");
+      await untilTrue(() => !textOf().includes("Big edit.") && !app.dirty);
+      const afterRestore = (await call("history", "list", { doc: uid })).entries;
+      r.restored = textOf().includes("History base.") && !textOf().includes("Big edit.") && !app.dirty && afterRestore[0].kind === "restore"
+        && /^Restored from/.test(afterRestore[0].note || "") && afterRestore.some((e) => e.id === named.id);
+      r.nothingLost = afterRestore.length === n + 1 || JSON.stringify(afterRestore.map((e) => e.kind));   // (the save after it the same: no checkpoint of its own)
+      // A new alternate version from the save with "Big edit." in it
+      const bigEdit = afterRestore[1];
+      await untilTrue(() => rows().some((x) => x.dataset.id === bigEdit.id) && rows().length === afterRestore.length);
+      rows().find((x) => x.dataset.id === bigEdit.id).click();
+      panel().querySelector('[data-act="newversion"]').click();
+      await untilTrue(() => (ask = topDialog()) !== dlg);
+      ask.querySelector("input").value = "Long version";
+      clickIn(ask, "OK");
+      await untilTrue(() => textOf().includes("Big edit.") && !app.dirty);
+      let listed = await call("history", "list", { doc: uid });
+      r.alternate = listed.versions.length === 2 && listed.versions.find((x) => x.current)?.name === "Long version" && textOf().includes("Big edit.");
+      await untilTrue(() => panel().querySelector(".labapp-history-version")?.selectedOptions[0]?.textContent.startsWith("Long version"));
+      clickIn(dlg, "Close");
+      await p;
+      endText("Only in the long version.");
+      await app.save(false);
+      // Back to Main: chosen in the panel, then Switch to This Version
+      p = app.openHistory();
+      dlg = await settleDialog();
+      await untilTrue(() => panel()?.querySelector(".labapp-history-version"));
+      const sel = panel().querySelector(".labapp-history-version");
+      sel.value = "v1";
+      sel.dispatchEvent(new Event("change"));
+      await untilTrue(() => panel().querySelector('[data-act="switch"]'));
+      panel().querySelector('[data-act="switch"]').click();
+      await untilTrue(() => !textOf().includes("Big edit.") && !app.dirty);
+      listed = await call("history", "list", { doc: uid });
+      r.switchedBack = textOf().includes("History base.") && !textOf().includes("Only in the long version.") && listed.current === "v1"
+        && (await call("history", "list", { doc: uid, version: listed.versions.find((x) => x.name === "Long version").id })).entries[0].words > 0;
+      // Open as Copy… of the named checkpoint: a new document (here: the self-test's one window), its history the original's up to it
+      await untilTrue(() => rows().some((x) => x.dataset.id === named.id));
+      rows().find((x) => x.dataset.id === named.id).click();
+      app.historyCopyPathForTest = `${dir}/history-copy.pwf`;
+      panel().querySelector('[data-act="copy"]').click();
+      await untilTrue(() => samePath(app.path, `${dir}/history-copy.pwf`));
+      await p;   // (the panel closed for it)
+      const copyList = await call("history", "list", { doc: app.settings.id });
+      r.copy = app.settings.id !== uid && textOf().includes("History base.") && !textOf().includes("Big edit.") && copyList.entries[0]?.id === named.id;
+      await app.openPath(origPath);
+      r.back = app.settings.id === uid && textOf().includes("History base.");
+    } finally {
+      app.historyCopyPathForTest = null;
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
+      await historySwitch(false);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
+  await check("Settings ▸ History: every option, off until it's switched on (asked first); a choice is kept as it's made; the File menu follows", async () => {
+    const r = {};
+    try {
+      const p = app.citationSources();
+      const dlg = await settleDialog();
+      const box = dlg?.querySelector(".history-slot .labapp-history-settings");
+      await untilTrue(() => box?.querySelector('[data-key="enabled"]'));
+      const keys = [...box.querySelectorAll("[data-key]")].map((x) => x.dataset.key);
+      r.knobs = ["enabled", "on_save", "every_minutes", "keep_all_hours", "hourly_days", "daily_days", "weekly_days", "after", "thin_imported", "duplicates", "warn_gb"].every((k) => keys.includes(k));
+      r.offFirst = !box.querySelector('[data-key="enabled"]').checked && box.querySelector("fieldset").disabled;
+      const master = box.querySelector('[data-key="enabled"]');
+      master.checked = true;
+      master.dispatchEvent(new Event("change"));
+      let ask = null;
+      await untilTrue(() => (ask = topDialog()) !== dlg);
+      r.asked = /Turn On History/.test(ask?.textContent || "");
+      clickIn(ask, "OK");
+      await untilTrue(() => !box.querySelector("fieldset").disabled);
+      r.on = (await call("history", "settings", {})).rules.enabled === true;
+      const every = box.querySelector('[data-key="every_minutes"]');
+      every.value = "30";
+      every.dispatchEvent(new Event("change"));
+      r.minutes = await untilTrue(async () => (await call("history", "settings", {})).rules.every_minutes === 30);
+      clickIn(dlg, "Cancel");
+      await p;
+      r.menu = app.historyOn() && !fileItems().some((x) => x.title === "Browse Versions…");
+    } finally {
+      await call("history", "set_settings", { changes: { every_minutes: 10 } }).catch(() => {});
+      await historyImported();
+      await historySwitch(false);
+    }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
   await check("a Word file from Google Docs: Paperpile's citations become citations, look-alikes are chosen, replies threaded", async () => {
@@ -7481,6 +7664,48 @@ export async function runSelfTest(app) {
     r.theirs = by === "Nora";
     app.dirty = false;
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, texts, by });
+  });
+
+  await check("With History on, Combine finds what a Word copy was made from by the id stamped in it: a version kept before History (brought in with its id) and a “Sent as Word” checkpoint kept by History", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (x) => schema.text(x);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("History round trip")),
+      N.paragraph.create(null, t("Etiolated trees grow tall.")), N.paragraph.create(null, t("Leaves are green in spring."))]));
+    app.path = `${dir}/history-trip.prose`;
+    await app.save(false);
+    const r = {};
+    const exported = async (file) => {
+      const p = app.exportAs("docx", `${dir}/${file}`);
+      for (let i = 0; i < 600; i++) { const dlg = document.querySelector("dialog.export-panel"); if (dlg && (dlg.classList.contains("done") || dlg.classList.contains("failed"))) { dlg.querySelector(".export-ok")?.click(); break; } await wait(50); }
+      await p;
+    };
+    const combined = async (theirs) => {
+      const done = app.combineFiles([theirs], { author: "Nora" });
+      const dlg = await settleDialog();
+      const ok = !!dlg && /compared with the version it was made from/.test(dlg.textContent);
+      dlg?.querySelector(".dialog-buttons button.primary")?.click();
+      await done;
+      return ok;
+    };
+    try {
+      await exported("trip-before.docx");   // (History off: a version)
+      await historySwitch(true);
+      const before = await call("selftest_coauthor", `${dir}/trip-before.docx`, "grow tall", "grow very tall", "trip-before-nora.docx");
+      r.beforeFound = await combined(before);
+      r.beforeIn = textOf().includes("grow very tall");
+      app.run("undo");   // (one step: the document as it was)
+      await app.save(false);
+      await exported("trip-on.docx");   // (History on: a named checkpoint)
+      const entries = (await call("history", "list", { doc: app.settings.id })).entries;
+      r.named = entries.some((e) => e.named && e.note === "Sent as Word");
+      const on = await call("selftest_coauthor", `${dir}/trip-on.docx`, "are green", "are dark green", "trip-on-nora.docx");
+      r.onFound = await combined(on);
+      r.onIn = textOf().includes("dark green") && !textOf().includes("very tall");
+      app.dirty = false;
+    } finally { await historySwitch(false); }
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
   });
 
   await check("Combine with several co-authors' Word copies of one paragraph: edits to different words all come in, tracked under each one's name; the same words both tracked, with a note naming both", async () => {

@@ -77,6 +77,7 @@ import { applyNotes } from "./pdfnotes.js";
 import { IS_MAC, keyLabel, SHOW_IN, FILES_APP } from "./keys.js";
 import { installTips } from "../../prose/_labapp/web/tips.js";   // (labapp's, shared with mosaic)
 import { makeZoomBox } from "../../prose/_labapp/web/zoombox.js";   // (the zoom percentage to type into: labapp's, shared with mosaic)
+import { historyPanel, historySettings } from "../../prose/_labapp/web/history.js";   // (History's panel and settings: labapp's, shared with mosaic)
 import { abbrevPlugin, abbrevKey, undoAbbrev, definitions as abbrevDefinitions, expansions as abbrevExpansions, expansionMap,
   abbreviationList, undefinedAbbreviations, takeInDefinitions, definitionsIn, typedDefinitions } from "./abbrev.js";
 import { AbbrevPane, offerTyped, offerFollows, takeInTyped } from "./abbrevpane.js";
@@ -168,6 +169,9 @@ function when(t) {
   return `${day === "Today" || day === "Yesterday" ? day.toLowerCase() : `on ${day}`} at ${clock(t)}`;
 }
 const stamp = (t) => { const d = new Date(t * 1000), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`; };
+// A yes-or-no question (History's panel and settings ask them): true for yes
+const confirmBox = (title, text, yes = "OK") => openDialog({ title, body: `<p>${esc(text)}</p>`,
+  buttons: [{ label: "Cancel", value: false }, { label: yes, value: true, primary: true }] }).then((v) => v === true);
 
 // The Equation tab's structures ([label, icon, LaTeX, title]; #? is a box to fill in; ^ and _ put a
 // superscript or subscript on the end) and symbols ([glyph, LaTeX, name], two rows)
@@ -487,6 +491,8 @@ export class App {
     document.body.classList.add("ready");
     setInterval(() => this.recoveryTick(), 1000);
     if (!params.get("selftest")) this.recoveryRecheck();
+    // (versions kept before History, which was never set: offered once, a moment after start-up)
+    if (!params.get("selftest") && (this.info.firstWindow ?? true)) setTimeout(() => this.offerHistory(), 8000);
   }
 
   createState(doc) {
@@ -596,7 +602,7 @@ export class App {
   rawDispatch(tr) { this.baseDispatch(tr); }
 
   // (the Mac's menu bar asks for this when a window comes to the front: _labapp/mac/menu.py)
-  syncMenus() { this.syncMenuChecks(); }
+  syncMenus() { this.syncMenuChecks(); this.historyMenusFollow(); }
 
   docChangedSoon() {
     clearTimeout(this.docTimer);
@@ -849,6 +855,8 @@ export class App {
       "Tab": (state, dispatch) => (isInTable(state) ? goToNextCell(1)(state, dispatch) : sinkListItem(N.list_item)(state, dispatch) || true),
       "Shift-Tab": (state, dispatch) => (isInTable(state) ? goToNextCell(-1)(state, dispatch) : liftListItem(N.list_item)(state, dispatch) || true),
       "Mod-s": run("save"), "Mod-Shift-s": run("saveAs"), "Mod-o": run("open"), "Mod-n": run("new"),
+      // (History: ⌥⌘S Save Checkpoint…, ⇧⌘H History…; ⌥⌘H is the Mac's Hide Others)
+      "Mod-Alt-s": run("saveCheckpoint"), "Mod-Shift-h": run("history"),
       "Mod-f": run("find"), "Mod-g": run("findNext"), "Mod-Shift-g": run("findPrevious"), "Ctrl-h": run("replace"),
     };
   }
@@ -861,6 +869,7 @@ export class App {
     const actions = {
       new: () => this.newDocument(), open: () => this.openPath(null), save: () => this.save(false), saveAs: () => this.save(true),
       rename: () => this.rename(), browseVersions: () => this.browseVersions(), recover: () => this.offerRecovery(null, true),
+      history: () => this.openHistory(), saveCheckpoint: () => this.saveCheckpoint(),
       importWord: () => this.importWord(), exportPdf: () => this.exportAs("pdf"), exportWord: () => this.exportAs("docx"),
       exportLatex: () => this.exportAs("latex"), exportReferenceFile: () => this.exportReferenceFile(), undo: () => this.comments.undoLast() || d(undo), redo: () => this.comments.redoLast() || d(redo),
       bold: () => d(cmd.format.bold), italic: () => d(cmd.format.italic), underline: () => d(cmd.format.underline),
@@ -1547,14 +1556,14 @@ export class App {
     };
   }
 
-  async save(saveAs, suggested = null, force = false) {
+  async save(saveAs, suggested = null, force = false, historyChoice = null) {
     const doc = this.view.state.doc;
     const title = doc.firstChild.type === N.title ? doc.firstChild.textContent.trim() : "";
     const payload = { ...this.payload(doc),
       suggestedName: suggested || (this.path ? this.name : (title || this.name).slice(0, 80).replace(/[/:]/g, "-")) };
     const rev = this.editRev;
     let res;
-    try { res = await call("save_document", this.docId, payload, this.path, saveAs, saveAs ? null : this.fileStamp, force); } catch (e) {
+    try { res = await call("save_document", this.docId, payload, this.path, saveAs, saveAs ? null : this.fileStamp, force, historyChoice); } catch (e) {
       await message("Couldn't save the document", e.message);
       return null;
     }
@@ -1570,6 +1579,11 @@ export class App {
       if (choice === "compare") await this.compareWith(this.path);
       return null;
     }
+    if (res.ask === "duplicate") {
+      // (a copy made in the Finder, saved the first time, with Settings ▸ History set to ask whose history it takes)
+      const how = await this.askCopyHistory(res.name);
+      return how ? this.save(saveAs, suggested, force, how) : null;
+    }
     this.fileStamp = res.stamp || null;
     this.path = res.path;
     this.name = res.name;
@@ -1579,6 +1593,7 @@ export class App {
     this.updateTitle();
     // (saved; a version that couldn't be kept is said, so a full disk or a locked folder isn't a surprise later)
     if (res.versionError) this.flash(`Saved ${res.name}, but prose couldn't keep a version of it (File ▸ Browse Versions): ${res.versionError}`, 8000);
+    else if (res.historyError) this.flash(`Saved ${res.name}, but prose couldn't keep a checkpoint of it in History: ${res.historyError}`, 8000);
     else this.flash(`Saved ${res.name}`);
     return res;
   }
@@ -1699,9 +1714,152 @@ export class App {
     return true;
   }
 
+  // ---------------------------------------------------------------------------------------
+  // History (prose/history.py): checkpoints of each document, kept on this computer once it's on
+  // (Settings ▸ History; off until then, and Browse Versions keeps the versions as before). The panel
+  // and its settings are labapp's (web/history.js), shared with mosaic; prose gives its dialog and
+  // says how to put a checkpoint in the editor, keep unsaved work first and save a copy
+  historyOn() { return !!(this.prefs && this.prefs.history && this.prefs.history.enabled); }
+
+  // History switched on or off (Settings, the panel, Save Checkpoint, the offer): the File menu
+  // follows (Name This Version and Browse Versions only while it's off)
+  async historyChanged() {
+    let got;
+    try { got = await call("prefs_get"); } catch { return; }
+    const was = this.historyOn();
+    this.prefs = { ...this.prefs, history: got.history };
+    if (was !== this.historyOn()) this.buildMenus();
+  }
+
+  // (a window coming to the front: History may have been switched in another)
+  historyMenusFollow() {
+    clearTimeout(this.historyFollowTimer);
+    this.historyFollowTimer = setTimeout(() => this.historyChanged(), 50);
+  }
+
+  async turnOnHistory() {
+    try { await call("history", "set_settings", { changes: { enabled: true } }); } catch (e) { await message("Couldn't turn History on", e.message); return false; }
+    await this.historyChanged();
+    return this.historyOn();
+  }
+
+  // File ▸ History… (⇧⌘H): the document's checkpoints and alternate versions
+  async openHistory() {
+    if (this.historyOn() && !this.settings.id) return message("History", "History keeps checkpoints of saved documents: save this one, and each save is one.");
+    const body = document.createElement("div");
+    body.className = "history-dialog";
+    await openDialog({
+      title: `History of “${this.name}”`, body, width: 760, buttons: [{ label: "Close", value: null, primary: true }],
+      onOpen: (dlg, finish) => {
+        this.historyPanel = historyPanel(document, {
+          call: (action, p) => call("history", action, p), docId: this.settings.id || null, docName: this.name, appName: "prose",
+          beforeChange: () => this.historyBeforeChange(), load: (entry) => this.historyLoad(entry),
+          openCopy: (entry) => this.historyOpenCopy(entry, () => finish(null)),
+          confirm: confirmBox, ask, message, close: () => finish(null) });
+        body.appendChild(this.historyPanel.el);
+        dlg.querySelector(".dialog-buttons button")?.focus();
+      },
+    });
+    this.historyPanel = null;
+    await this.historyChanged();   // (turned on from the panel: the File menu follows)
+    return true;
+  }
+
+  // Before the panel changes what's open (Restore, switching or starting an alternate version): the
+  // unsaved changes kept as a checkpoint first; false stops the change
+  async historyBeforeChange() {
+    if (!this.dirty || !this.settings.id) return true;
+    try {
+      await call("history_keep_unsaved", this.docId, this.payload(this.view.state.doc), this.path || null, this.name);
+      return true;
+    } catch (e) {
+      return confirmBox("History", `prose couldn't keep your unsaved changes as a checkpoint first (${e.message}). Go on and replace them?`, "Replace Them");
+    }
+  }
+
+  // A checkpoint into the editor (after Restore, or a switch of alternate version), then saved so
+  // the file is the same (its figures come back into the working copy; the document keeps its id)
+  async historyLoad(entry) {
+    const got = await call("history_load", this.docId, this.settings.id, entry.id);
+    this.loadResult({ docId: this.docId, path: this.path, name: this.name, pandoc: got.pandoc, review: got.review,
+      references: got.references, settings: got.settings, stamp: this.fileStamp }, true);
+    if (this.path) await this.save(false);
+    this.scheduleRender(0);
+    return true;
+  }
+
+  // Open as Copy…: the checkpoint as a document of its own (asked where), with its history up to
+  // then; in a window of its own, else here (the panel closed first)
+  async historyOpenCopy(entry, closePanel) {
+    const res = await call("history_open_copy", this.settings.id, entry.id, `${this.name} (${stamp(entry.t)})`, this.historyCopyPathForTest || null);
+    if (!res) return null;
+    if (this.info.windows && !this.singleWindow) {
+      await call("open_window", res.path);
+      this.flash(`Opened “${res.name}” in a window of its own`, 5000);
+    } else {
+      closePanel();
+      await this.openPath(res.path);
+    }
+    return res;
+  }
+
+  // File ▸ Save Checkpoint… (⌥⌘S): the document saved, and kept in History with a note (named ones
+  // stay until you delete them). History off: offered to be turned on first
+  async saveCheckpoint() {
+    if (!this.historyOn()) {
+      const on = await confirmBox("Save Checkpoint", "Checkpoints are kept by History, which is off. Turn it on? prose then keeps a checkpoint of your documents each time you save and every few minutes while you edit, on this computer (Settings ▸ History has every option), and brings in the versions it kept before.", "Turn On History");
+      if (!on || !(await this.turnOnHistory())) return null;
+    }
+    const note = await ask("Save Checkpoint", "A note for the document as it is now: a named checkpoint stays in File ▸ History… until you delete it (empty: no note)", "", "Sent to Sam for comments");
+    if (note === null) return null;
+    if (this.dirty || !this.path) {
+      const res = await this.save(false);
+      if (!res || this.dirty) return null;
+    }
+    let entry;
+    try { entry = await call("history_checkpoint", this.docId, this.payload(this.view.state.doc), note.trim(), this.path, this.name); }
+    catch (e) { return message("Couldn't keep the checkpoint", e.message); }
+    this.flash(note.trim() ? `Kept as “${note.trim()}”: File ▸ History… has it` : "Checkpoint kept: File ▸ History… has it", 5000);
+    return entry;
+  }
+
+  // A copy made in the Finder, saved the first time, when Settings ▸ History says to ask: whose
+  // history it keeps. "own", "share", "empty", or null (not saved)
+  askCopyHistory(name) {
+    return openDialog({
+      title: `“${name}” is a copy of another document`,
+      body: `<p>It was copied outside prose, so it has the same history as the document it was copied from. Which should it keep?</p>
+        <ul class="history-copy-choices"><li><b>Its own</b>: what came before the copy, then only its own checkpoints.</li>
+        <li><b>Share</b>: one history for both documents.</li><li><b>Start empty</b>: a history of its own from now on.</li></ul>
+        <p class="note">Settings ▸ History can choose this for every copy.</p>`,
+      width: 520, buttons: [{ label: "Cancel", value: null }, { label: "Start Empty", value: "empty" }, { label: "Share", value: "share" }, { label: "Its Own", value: "own", primary: true }],
+    });
+  }
+
+  // The one-time offer, for someone whose prose kept versions before History and who has never set
+  // it: turn it on (bringing them in), or not (Settings ▸ History has it)
+  async offerHistory(tries = 0) {
+    if (document.querySelector("dialog[open]") || this.offeringRecovery) {
+      if (tries < 12) setTimeout(() => this.offerHistory(tries + 1), 5000);
+      return false;
+    }
+    let got;
+    try { got = await call("history_offer"); } catch { return false; }
+    if (!got || !got.due) return false;
+    const n = (k, one, many) => `${Number(k).toLocaleString()} ${k === 1 ? one : many}`;
+    const on = await openDialog({ title: "Turn On History?",
+      body: `<p>prose has kept ${n(got.versions, "earlier version", "earlier versions")} of ${n(got.documents, "document", "documents")} on this computer. History keeps them as checkpoints, with alternate versions of a document, and Restore and Open as Copy for any of them (File ▸ History…).</p>
+        <p class="note">Turned on, it brings them in and keeps a checkpoint each time you save. The versions stay where they are either way. Settings ▸ History turns it on or off at any time.</p>`,
+      width: 520, buttons: [{ label: "Not Now", value: false }, { label: "Turn On History", value: true, primary: true }] });
+    if (on !== true || !(await this.turnOnHistory())) return false;
+    this.flash("History is on: your earlier versions are being brought in (File ▸ History…)", 7000);
+    return true;
+  }
+
   // File ▸ Browse Versions: each save, kept on this computer (versions.py); named ones first in
   // their row, kept for good; Named Only to see just those
   async browseVersions(namedOnly = false) {
+    if (this.historyOn()) return this.openHistory();   // (History keeps them now)
     if (!this.path || !this.settings.id) return message("No versions yet", "prose keeps a version each time you save. Save the document first.");
     let got;
     try { got = await call("versions_list", this.settings.id); } catch (e) { return message("Couldn't read the versions", e.message); }
@@ -1945,6 +2103,7 @@ export class App {
   // File ▸ Name This Version: the document as it is now, kept for good under a name ("Submitted to
   // Nature"), in Browse Versions with it
   async nameThisVersion() {
+    if (this.historyOn()) return this.saveCheckpoint();   // (History keeps them now)
     if (!this.settings.id) return message("Save it first", "prose keeps versions of saved documents: save it, then name the version.");
     const label = await ask("Name This Version", "A name for the document as it is now: kept for good, in File ▸ Browse Versions", "", "Submitted to Nature");
     if (!label || !label.trim()) return null;
@@ -6578,6 +6737,7 @@ export class App {
       <label class="check"><input type="checkbox" class="tidy-legends" ${this.prefs.tidyLegends === false ? "" : "checked"}> Tidy legends pasted into a legend: “Figure 1.” taken out, the title in the journal’s style, panel labels made live (${keyLabel("⌘L")} puts in the next one). Backspace straight after keeps what you pasted.</label>
       <h3>Buttons</h3><label class="check"><input type="checkbox" class="button-tips" ${this.prefs.buttonTips === false ? "" : "checked"}> When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does.</label>
       <h3>Exports</h3><label class="check"><input type="checkbox" class="export-close" ${this.prefs.exportAutoClose === false ? "" : "checked"}> Close the export bar when an export finishes: “Saved” shows for a few seconds, then it goes (pointing at it keeps it). It stays when the export failed, has a warning to read, or lists several files (Submission Package).</label>
+      <h3>History</h3><div class="history-slot"></div>
       ${macHelp.settingsHTML(this.prefs, IS_MAC)}
       ${this.updates.settingsHTML(this.prefs)}
       <h3>BibTeX files</h3><div class="bibs">${status.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>'}</div><button class="add-bib">Add a .bib File…</button>`;
@@ -6606,7 +6766,12 @@ export class App {
     };
     // (Settings ▸ Updates: how it's going, with buttons that act straight away: updates.js)
     this.updates.wireSettings(body);
+    // (Settings ▸ History: labapp's settings, web/history.js, shared with mosaic; kept as they're
+    // changed, as the libraries above are)
+    const historyBox = historySettings(document, { call: (action, p) => call("history", action, p), appName: "prose", confirm: confirmBox, message });
+    body.querySelector(".history-slot").appendChild(historyBox.el);
     const ok = await openDialog({ title: "Settings", body, width: 560, buttons: [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] });
+    await this.historyChanged();   // (switched on or off there: the File menu follows)
     if (!ok) { this.updates.view = null; return; }
     const before = this.prefs;
     this.prefs = await call("prefs_set", { ...this.updates.fromSettings(body), user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
@@ -7591,7 +7756,9 @@ export class App {
       { title: "File", items: [
         { title: "New…", action: "new", keys: "⌘N" }, { title: "Open…", action: "open", keys: "⌘O" }, { title: "Open Recent", recent: true }, "-",
         { title: "Save", action: "save", keys: "⌘S" }, { title: "Save As…", action: "saveAs", keys: "⇧⌘S" },
-        { title: "Rename…", action: "rename" }, { title: "Name This Version…", action: "nameThisVersion" }, { title: "Browse Versions…", action: "browseVersions" }, "-",
+        { title: "Save Checkpoint…", action: "saveCheckpoint", keys: "⌥⌘S" }, { title: "Rename…", action: "rename" }, { title: "History…", action: "history", keys: "⇧⌘H" },
+        // (the versions kept before History: only while it's off)
+        ...(this.historyOn() ? [] : [{ title: "Name This Version…", action: "nameThisVersion" }, { title: "Browse Versions…", action: "browseVersions" }]), "-",
         { title: "Cover Letter…", action: "coverLetter" }, { title: "Your Details…", action: "yourDetails" },
         { title: "Recover Unsaved Changes…", action: "recover" }, "-",
         { title: "Print Preview", action: "printPreview", keys: "⌥⌘P" }, { title: "Export as PDF…", action: "exportPdf", keys: "⌘P" }, { title: "Export as Word…", action: "exportWord" },

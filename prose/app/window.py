@@ -101,6 +101,11 @@ def run_app(document: str | None = None) -> int:
     base = srv.url + "ui/index.html"
     # (working folders a prose that crashed left behind, removed in the background: workspace.sweep)
     threading.Thread(target=_sweep_work, daemon=True).start()
+    # (History: bringing in the earlier versions, if a quit stopped it part-way, goes on: prose/history.py)
+    try:
+        api.history_service.resume_import()
+    except Exception as exc:   # noqa: BLE001 (the next start tries again)
+        print(f"History's import didn't go on: {exc}", file=sys.stderr, flush=True)
     # (PROSE_SMOKE_SHOW=1: the smoke test's windows shown, as mosaic's MOSAIC_SMOKE_SHOW, for a screen
     # nobody looks at, Xvfb's: a hidden Chromium page, Qt's or WebView2's, gets its timers held back)
     api.hidden_windows = bool(smoke) and not os.environ.get("PROSE_SMOKE_SHOW")

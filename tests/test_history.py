@@ -1,0 +1,280 @@
+"""History in prose (prose/history.py, the API's glue to the shared service): off, saves keep versions
+as before and nothing of History is written; on, saves and unsaved editing are checkpoints, earlier
+versions are brought in with their ids, the Google Docs / Word round trips' named copies are found
+again by id either way, a Finder copy's first save follows Settings ▸ History, Save As and Open as
+Copy carry the history, and a checkpoint loads back with the document's own id. Scratch homes only."""
+import os
+import shutil
+import time
+import zipfile
+
+import pytest
+
+
+@pytest.fixture()
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROSE_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PROSE_CACHE", str(tmp_path / "cache"))
+    import importlib
+
+    import prose.app.api
+    import prose.constants
+    import prose.recovery
+    import prose.versions
+    import prose.workspace
+    for m in (prose.constants, prose.workspace, prose.recovery, prose.versions, prose.app.api):
+        importlib.reload(m)
+    return tmp_path
+
+
+def doc(text: str) -> dict:
+    return {"pandoc-api-version": [1, 23, 1], "meta": {}, "blocks": [{"t": "Para", "c": [{"t": "Str", "c": text}]}]}
+
+
+def payload(text: str, settings: dict | None = None, assets=()) -> dict:
+    return {"pandoc": doc(text), "review": {"comments": {}}, "references": [], "settings": dict(settings or {"journal": "nature"}),
+            "assets": list(assets), "words": len(text.split())}
+
+
+def text_of(pandoc: dict) -> str:
+    return pandoc["blocks"][0]["c"][0]["c"]
+
+
+def api_():
+    from prose.app.api import Api
+    return Api()
+
+
+def turn_on(api, **more):
+    api.history("set_settings", {"changes": {"enabled": True, **more}})
+    for _ in range(300):
+        got = api.history("import")
+        if not got["running"]:
+            return got
+        time.sleep(0.05)
+    raise AssertionError("the import didn't finish")
+
+
+def save(api, ws, text, path, settings=None, **kw):
+    return api.save_document(ws, payload(text, settings), path, **kw)
+
+
+def test_off_saves_keep_versions_and_history_writes_nothing(home):
+    from prose import constants, versions
+    api = api_()
+    ws = api.new_document()["docId"]
+    res = save(api, ws, "First.", str(home / "a.pwf"))
+    assert versions.listing(res["id"])["versions"], "a version, as before"
+    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "history")), "nothing of History while it's off"
+    assert api.history("settings")["rules"]["enabled"] is False
+    assert api.history("list", {"doc": res["id"]})["enabled"] is False
+    # (the recovery copy too: no checkpoint while editing)
+    assert api.recovery_save(ws, payload("Unsaved.", {"journal": "nature", "id": res["id"]}), res["path"], "a") is True
+    assert not os.path.exists(os.path.join(constants.SETTINGS_DIR, "history"))
+
+
+def test_on_brings_in_versions_and_saves_go_to_history(home):
+    from prose import versions
+    api = api_()
+    ws = api.new_document()["docId"]
+    path = str(home / "paper.pwf")
+    res = save(api, ws, "One.", path)
+    uid = res["id"]
+    old_ids = [v["id"] for v in versions.listing(uid)["versions"]]
+    got = turn_on(api)
+    assert got["error"] is None and got["report"]["checkpoints"] == 1
+    assert [e["id"] for e in api.history("list", {"doc": uid})["entries"]] == old_ids, "brought in with their ids"
+    assert api.prefs_get()["history"]["enabled"] is True
+    time.sleep(0.01)
+    res2 = save(api, ws, "Two words.", path, {"journal": "nature", "id": uid})
+    assert res2["id"] == uid and "historyError" not in res2
+    entries = api.history("list", {"doc": uid})["entries"]
+    assert len(entries) == 2 and entries[0]["kind"] == "save" and entries[0]["words"] == 2 and entries[0]["name"] == "paper"
+    assert [v["id"] for v in versions.listing(uid)["versions"]] == old_ids, "versions.py keeps no more (its folder untouched)"
+    # Saving the same again: no second checkpoint
+    save(api, ws, "Two words.", path, {"journal": "nature", "id": uid})
+    assert len(api.history("list", {"doc": uid})["entries"]) == 2
+
+
+def test_round_trips_named_copies_found_by_id_on_and_off(home):
+    api = api_()
+    ws = api.new_document()["docId"]
+    path = str(home / "paper.pwf")
+    uid = save(api, ws, "Before.", path)["id"]
+    sent_before = api.keep_version(ws, uid, payload("Sent before.", {"journal": "nature", "id": uid}), "Sent as Word", path, "paper")
+    turn_on(api)
+    # An id stamped before History (brought in) resolves with it on
+    assert text_of(api.version_pandoc(ws, uid, sent_before)["pandoc"]) == "Sent before."
+    vid = api.keep_version(ws, uid, payload("Sent to Google.", {"journal": "nature", "id": uid}), "Sent to Google Docs", path, "paper")
+    entry = next(e for e in api.history("list", {"doc": uid})["entries"] if e["id"] == vid)
+    # Sent again unchanged, under another name: both names kept
+    again = api.keep_version(ws, uid, payload("Sent to Google.", {"journal": "nature", "id": uid}), "Sent as Word", path, "paper")
+    notes = {e["id"]: e["note"] for e in api.history("list", {"doc": uid})["entries"] if e["named"]}
+    assert again != vid and notes[vid] == "Sent to Google Docs" and notes[again] == "Sent as Word"
+    assert entry["named"] and entry["note"] == "Sent to Google Docs"
+    assert text_of(api.version_pandoc(ws, uid, vid)["pandoc"]) == "Sent to Google."
+    listed = api.versions_list(uid)["versions"]
+    assert any(v["id"] == vid and v["label"] == "Sent to Google Docs" for v in listed), "Combine's list of sent versions"
+    # History off again: the checkpoint's id still resolves (and the old version's)
+    api.history("set_settings", {"changes": {"enabled": False}})
+    assert text_of(api.version_pandoc(ws, uid, vid)["pandoc"]) == "Sent to Google."
+    assert text_of(api.version_pandoc(ws, uid, sent_before)["pandoc"]) == "Sent before."
+    off = api.keep_version(ws, uid, payload("Off.", {"journal": "nature", "id": uid}), "Sent as Word", path, "paper")
+    assert off not in {e["id"] for e in api.history("list", {"doc": uid})["entries"]}, "off: a version, as before"
+    assert text_of(api.version_pandoc(ws, uid, off)["pandoc"]) == "Off."
+
+
+def finder_copy(home, api, rule):
+    from prose import docfile
+    turn_on(api, duplicates=rule)
+    ws = api.new_document()["docId"]
+    path = str(home / "paper.pwf")
+    uid = save(api, ws, "Original.", path)["id"]
+    first = api.history("list", {"doc": uid})["entries"][0]["id"]
+    copy = str(home / "paper copy.pwf")
+    shutil.copyfile(path, copy)
+    opened = api.open_document(copy)
+    assert opened["settings"]["id"] == uid and docfile.read_id(copy) == uid
+    return uid, first, copy, opened
+
+
+@pytest.mark.parametrize("rule", ["own", "share", "empty"])
+def test_a_finder_copy_follows_the_rule(home, rule):
+    from prose import docfile
+    api = api_()
+    uid, first, copy, opened = finder_copy(home, api, rule)
+    res = api.save_document(opened["docId"], payload("Copy's own.", opened["settings"]), copy)
+    if rule == "share":
+        assert res["id"] == uid
+        return
+    assert res["id"] != uid and docfile.read_id(copy) == res["id"]
+    ids = [e["id"] for e in api.history("list", {"doc": res["id"]})["entries"]]
+    assert (first in ids) == (rule == "own"), "own: starts with the original's; empty: from nothing"
+    assert first in [e["id"] for e in api.history("list", {"doc": uid})["entries"]]
+    assert not any(e["name"] == "paper copy" for e in api.history("list", {"doc": uid})["entries"]), "the copy's checkpoints aren't the original's"
+
+
+def test_a_finder_copy_asked_first(home):
+    api = api_()
+    uid, first, copy, opened = finder_copy(home, api, "ask")
+    before = os.path.getmtime(copy)
+    res = api.save_document(opened["docId"], payload("Copy.", opened["settings"]), copy)
+    assert res == {"ask": "duplicate", "path": os.path.abspath(copy), "name": "paper copy"}
+    assert os.path.getmtime(copy) == before, "nothing written until they choose"
+    res = api.save_document(opened["docId"], payload("Copy.", opened["settings"]), copy, history_choice="own")
+    assert res["id"] != uid and first in [e["id"] for e in api.history("list", {"doc": res["id"]})["entries"]]
+
+
+def test_unsaved_copy_keeps_its_editing_out_of_the_original(home):
+    api = api_()
+    uid, first, copy, opened = finder_copy(home, api, "own")
+    assert api.recovery_save(opened["docId"], payload("Copy edits.", opened["settings"]), copy, "paper copy") is True
+    assert api.history_keep_unsaved(opened["docId"], payload("Copy edits.", opened["settings"]), copy, "paper copy") is None
+    assert [e["id"] for e in api.history("list", {"doc": uid})["entries"]] == [first]
+    assert api.history_service.store.record(uid)["path"] == str(home / "paper.pwf")
+
+
+def test_editing_checkpoints_when_due(home):
+    api = api_()
+    turn_on(api, every_minutes=5)
+    ws = api.new_document()["docId"]
+    path = str(home / "paper.pwf")
+    uid = save(api, ws, "Saved.", path)["id"]
+    settings = {"journal": "nature", "id": uid}
+    api.recovery_save(ws, payload("Edited.", settings), path, "paper")
+    assert len(api.history("list", {"doc": uid})["entries"]) == 1, "not due: saved a moment ago"
+    api.history_service._last[uid] -= 6 * 60   # (six minutes on)
+    api.recovery_save(ws, payload("Edited more.", settings), path, "paper")
+    entries = api.history("list", {"doc": uid})["entries"]
+    assert len(entries) == 2 and entries[0]["kind"] == "editing"
+    # Before the panel changes what's open: the unsaved work kept at once
+    kept = api.history_keep_unsaved(ws, payload("Even more.", settings), path, "paper")
+    assert kept["kind"] == "editing" and api.history("list", {"doc": uid})["entries"][0]["id"] == kept["id"]
+
+
+def test_checkpoint_restore_load_and_versions(home):
+    api = api_()
+    turn_on(api)
+    ws = api.new_document()["docId"]
+    fig = os.path.join(api.workspace(ws).assets, "abc.png")
+    with open(fig, "wb") as fh:
+        fh.write(b"\x89PNG figure")
+    path = str(home / "paper.pwf")
+    uid = save(api, ws, "First draft.", path)["id"]
+    settings = {"journal": "nature", "id": uid}
+    named = api.history_checkpoint(ws, payload("Submitted.", settings, ["abc.png"]), "  Submitted to Nature ", path, "paper")
+    assert named["named"] and named["note"] == "Submitted to Nature"
+    save(api, ws, "Revised.", path, settings)
+    # Restore the named one, into another working copy (its figure there too), with this document's id
+    restored = api.history("restore", {"doc": uid, "id": named["id"]})
+    other = api.new_document()["docId"]
+    got = api.history_load(other, uid, restored["id"])
+    assert text_of(got["pandoc"]) == "Submitted." and got["settings"]["id"] == uid and got["assets"] == ["abc.png"]
+    assert open(os.path.join(api.workspace(other).assets, "abc.png"), "rb").read() == b"\x89PNG figure"
+    # A checkpoint whose settings carry another id (from before a Save As) still loads with this one's
+    api._selftest_save = str(home / "renamed.pwf")   # (the save box's answer)
+    copy = save(api, ws, "Revised.", path, settings, save_as=True)
+    assert copy["id"] != uid
+    assert named["id"] in [e["id"] for e in api.history("list", {"doc": copy["id"]})["entries"]], "Save As carries the history"
+    assert api.history_load(other, copy["id"], named["id"])["settings"]["id"] == copy["id"]
+    # An alternate version from the named checkpoint, then back
+    vid = api.history("new_version", {"doc": uid, "name": "Shorter", "from": named["id"]})
+    assert api.history("list", {"doc": uid})["current"] == vid
+    latest = api.history("switch_version", {"doc": uid, "version": "v1"})
+    assert latest["id"] == restored["id"]
+
+
+def test_open_as_copy(home):
+    from prose import docfile
+    api = api_()
+    turn_on(api)
+    ws = api.new_document()["docId"]
+    with open(os.path.join(api.workspace(ws).assets, "f1.png"), "wb") as fh:
+        fh.write(b"\x89PNG one")
+    path = str(home / "paper.pwf")
+    uid = save(api, ws, "Old text.", path, {"journal": "nature"})["id"]
+    old = api.history_checkpoint(ws, payload("Old text.", {"journal": "nature", "id": uid}, ["f1.png"]), "With the figure", path, "paper")
+    save(api, ws, "New text.", path, {"journal": "nature", "id": uid})
+    out = str(home / "old copy")
+    res = api.history_open_copy(uid, old["id"], "paper (old)", out)
+    assert res["path"] == out + ".pwf" and res["name"] == "old copy" and res["id"] != uid
+    got = docfile.load(res["path"], str(home / "check"))
+    assert text_of(got["pandoc"]) == "Old text." and got["settings"]["id"] == res["id"]
+    with zipfile.ZipFile(res["path"]) as z:
+        assert "assets/f1.png" in z.namelist()
+    ids = [e["id"] for e in api.history("list", {"doc": res["id"]})["entries"]]
+    assert ids[0] == old["id"], "its history: the original's up to that checkpoint"
+    first = api.history("list", {"doc": res["id"]})["entries"][0]
+    assert first["named"] and first["note"] == "With the figure", "with its name"
+    rec = api.history_service.store.record(res["id"])
+    assert rec["parent"] == {"doc": uid, "checkpoint": old["id"]} and rec["path"] == res["path"]
+    # Its first save stays its own
+    opened = api.open_document(res["path"])
+    again = api.save_document(opened["docId"], payload("Copy edited.", opened["settings"]), res["path"])
+    assert again["id"] == res["id"]
+
+
+def test_one_time_offer(home):
+    api = api_()
+    assert api.history_offer()["due"] is False, "nothing kept before"
+    ws = api.new_document()["docId"]
+    save(api, ws, "Kept.", str(home / "a.pwf"))
+    got = api.history_offer()
+    assert got == {"due": True, "documents": 1, "versions": 1}
+    assert api.history_offer()["due"] is False, "offered once"
+    # Someone who set History (on or off) isn't offered it
+    api2 = api_()
+    api2.prefs_set({"historyOffered": False})
+    api2.history("set_settings", {"changes": {"enabled": False}})
+    assert api2.history_offer()["due"] is False
+
+
+def test_author_and_problem_report(home):
+    from prose import diagnostics
+    api = api_()
+    api.prefs_set({"user_name": "Settings Name"})
+    assert api._history_author() == "Settings Name"
+    api.prefs_set({"letterhead": {"name": "Details Name"}})
+    assert api._history_author() == "Details Name"
+    shown = diagnostics.settings_shown({"history": {"enabled": True, "duplicates": "own", "every_minutes": 10}})
+    assert shown["history"] == {"enabled": True, "duplicates": "own", "every_minutes": 10}

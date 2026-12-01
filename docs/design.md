@@ -94,6 +94,22 @@
   sha256 name. The document id is in `settings.json`, so renames and moves keep the history; Save
   As makes a new id. The thinning keeps every save from the last hour, then the newest of each
   hour for a day, of each day for a month, and of each week after that.
+  While History is on, saves aren't kept here (the folder is left as it is).
+- **History** (`history.py`, on the shared `_labapp/historyservice.py`, `history.py` and
+  `historyimport.py`; the panel and its settings `_labapp/web/history.js`): off until switched on
+  (prefs `history`). One git repository (dulwich) for all documents in `~/Library/Application
+  Support/prose/history/`, each document's record in `documents/<id>.json`. A checkpoint is the
+  document unpacked: `document.json`, `review.json`, `references.json`, `settings.json` and
+  `assets/<sha256 name>`, each figure stored once across checkpoints and documents. Before a save
+  writes the file, `prepare_save` gives the id it carries (a Finder duplicate's first save: a new
+  one by the `duplicates` setting, or `{"ask": "duplicate"}` back to the editor); after, `saved`
+  makes the checkpoint. Save As starts the new id's history at the original's newest (`fork`). The
+  recovery copy's call asks `editing_due` and makes an editing checkpoint when it's due (not for a
+  Finder duplicate not saved yet, so nothing of it lands in the original's history). The editor's
+  named copies (`keep_version`: Sent as Word, Sent to Google Docs) are named checkpoints while it's
+  on; `version_pandoc` finds an id in History or in `versions/`, whichever has it, since the import
+  (`historyimport.import_prose`, on first switching on) keeps the versions' ids. `history_offer`
+  offers History once to someone with versions and no History setting (prefs `historyOffered`).
 - **Word import tidying** (`wordimport.py`): comment replies, which Word ties to their first
   comment in `commentsExtended.xml` and pandoc reads as separate comments, go back into threads.
   Each reply's own start marker would otherwise run to the end of the document. Empty headings
