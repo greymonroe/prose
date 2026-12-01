@@ -1,0 +1,429 @@
+{
+ "format": 2,
+ "generated": "2026-11-18T17:36:52Z",
+ "schema": 1,
+ "journals": [
+  {
+   "id": "cell",
+   "name": "Cell",
+   "aliases": [],
+   "issn": [
+    "0092-8674",
+    "1097-4172"
+   ],
+   "publisher": "Cell Press",
+   "group": "Cell Press",
+   "kind": "journal",
+   "file": "journals/cell.json",
+   "version": "1.1.0",
+   "sha256": "2b06e2c65099f5d55c92ffa143451ec5c2425849901965b0fec16626b1e1e63e",
+   "size": 24847,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [],
+   "summary": "figures 85, 114 and 174 mm, up to 200 mm deep; US Letter; reference style cell",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "g3",
+   "name": "G3",
+   "aliases": [
+    "G3: Genes|Genomes|Genetics",
+    "G3 (Bethesda)",
+    "Genes Genomes Genetics"
+   ],
+   "issn": [
+    "2160-1836"
+   ],
+   "publisher": "Genetics Society of America",
+   "group": "Genetics Society of America",
+   "kind": "journal",
+   "file": "journals/g3.json",
+   "version": "1.1.0",
+   "sha256": "b428e5327ce4ecef807cf1255fb9a09ac59b2ae4a5bd0377238a9e1269723510",
+   "size": 23934,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "oup-abbrvnat.bst",
+    "oup-authoring-template.cls"
+   ],
+   "summary": "figures 85.5 and 177.5 mm, up to 243 mm deep; US Letter; reference style genetics; LaTeX in the publisher's class oup-authoring-template",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "genetics",
+   "name": "Genetics",
+   "aliases": [],
+   "issn": [
+    "0016-6731",
+    "1943-2631"
+   ],
+   "publisher": "Genetics Society of America",
+   "group": "Genetics Society of America",
+   "kind": "journal",
+   "file": "journals/genetics.json",
+   "version": "1.1.0",
+   "sha256": "5883eb997c03d4fe90033e618d87ab73b3c55e8dd92aab863b9d0ac18680a3bf",
+   "size": 25396,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "oup-abbrvnat.bst",
+    "oup-authoring-template.cls"
+   ],
+   "summary": "figures 85.5 and 177.5 mm, up to 243 mm deep; US Letter; reference style genetics; LaTeX in the publisher's class oup-authoring-template",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "genome_biology",
+   "name": "Genome Biology",
+   "aliases": [
+    "Genome Biol"
+   ],
+   "issn": [
+    "1465-6906",
+    "1474-760X"
+   ],
+   "publisher": "BMC (Springer Nature)",
+   "group": "BMC (Springer Nature)",
+   "kind": "journal",
+   "file": "journals/genome_biology.json",
+   "version": "1.1.0",
+   "sha256": "559c2465f93f6338a52a275e962ebcf459ced657744279281317da50f7726179",
+   "size": 18974,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "sn-jnl.cls",
+    "sn-vancouver-num.bst"
+   ],
+   "summary": "figures 85 and 170 mm, up to 225 mm deep; A4; reference style genome-biology; LaTeX in the publisher's class sn-jnl",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "genome_research",
+   "name": "Genome Research",
+   "aliases": [
+    "Genome Res"
+   ],
+   "issn": [
+    "1088-9051",
+    "1549-5469"
+   ],
+   "publisher": "Cold Spring Harbor Laboratory Press",
+   "group": "Cold Spring Harbor Laboratory Press",
+   "kind": "journal",
+   "file": "journals/genome_research.json",
+   "version": "1.1.0",
+   "sha256": "5c64c16b77f92ceb1ce2e44441bee63af27016c1bd8fefe31b91d653d43da94b",
+   "size": 18955,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [],
+   "summary": "figures 84.5 and 175 mm, up to 238 mm deep; US Letter; reference style genome-research",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "heredity",
+   "name": "Heredity",
+   "aliases": [],
+   "issn": [
+    "0018-067X",
+    "1365-2540"
+   ],
+   "publisher": "Springer Nature",
+   "group": "Springer Nature",
+   "kind": "journal",
+   "file": "journals/heredity.json",
+   "version": "1.1.0",
+   "sha256": "9eced3f56a154203991dccf54751961cf1ec87f0875931b44b97f425582f2a79",
+   "size": 23196,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "sn-basic-heredity.bst",
+    "sn-jnl.cls"
+   ],
+   "summary": "figures 87.5 and 181 mm, up to 238 mm deep; A4; reference style heredity; LaTeX in the publisher's class sn-jnl",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "horticulture_research",
+   "name": "Horticulture Research",
+   "aliases": [
+    "Hortic Res"
+   ],
+   "issn": [
+    "2662-6810",
+    "2052-7276"
+   ],
+   "publisher": "Oxford University Press",
+   "group": "Oxford University Press",
+   "kind": "journal",
+   "file": "journals/horticulture_research.json",
+   "version": "1.1.0",
+   "sha256": "c4720eab9942dabe9a265d469f4a5b2f610f99890696515f2785c7d8ab2f9b58",
+   "size": 24050,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "oup-authoring-template.cls",
+    "oup-plain-unsorted.bst"
+   ],
+   "summary": "figures 85.5 and 178 mm, up to 241 mm deep; A4; reference style horticulture-research; LaTeX in the publisher's class oup-authoring-template",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "mbe",
+   "name": "Molecular Biology and Evolution",
+   "aliases": [
+    "MBE",
+    "Mol Biol Evol"
+   ],
+   "issn": [
+    "0737-4038",
+    "1537-1719"
+   ],
+   "publisher": "Oxford University Press",
+   "group": "Oxford University Press",
+   "kind": "journal",
+   "file": "journals/mbe.json",
+   "version": "1.1.0",
+   "sha256": "4b2c511e8f5dab2ae7249ee40ab985d2de03279b5e4cfd441915c0dd0581556f",
+   "size": 24185,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "oup-abbrvnat.bst",
+    "oup-authoring-template.cls"
+   ],
+   "summary": "figures 86 and 178 mm, up to 236 mm deep; A4; reference style molecular-biology-and-evolution; LaTeX in the publisher's class oup-authoring-template",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "molecular_plant",
+   "name": "Molecular Plant",
+   "aliases": [
+    "Mol Plant"
+   ],
+   "issn": [
+    "1674-2052",
+    "1752-9867"
+   ],
+   "publisher": "Cell Press",
+   "group": "Cell Press",
+   "kind": "journal",
+   "file": "journals/molecular_plant.json",
+   "version": "1.1.0",
+   "sha256": "51a7850453ae57c74f0b1bc73baa356bb31771243d78d8bcdc4ac3c14f0f412c",
+   "size": 21630,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [],
+   "summary": "figures 85, 114 and 174 mm, up to 200 mm deep; US Letter; reference style molecular-plant",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "nature",
+   "name": "Nature",
+   "aliases": [
+    "Nature (London)"
+   ],
+   "issn": [
+    "0028-0836",
+    "1476-4687"
+   ],
+   "publisher": "Springer Nature",
+   "group": "Springer Nature",
+   "kind": "journal",
+   "file": "journals/nature.json",
+   "version": "1.1.0",
+   "sha256": "9241a8724dececc95ec4b736bc2d566faf327141480677d3a6060b80aef26a34",
+   "size": 21994,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "sn-jnl.cls",
+    "sn-nature.bst"
+   ],
+   "summary": "figures 90 and 180 mm, up to 170 mm deep; A4; reference style nature; LaTeX in the publisher's class sn-jnl",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "new_phytologist",
+   "name": "New Phytologist",
+   "aliases": [
+    "New Phytol"
+   ],
+   "issn": [
+    "0028-646X",
+    "1469-8137"
+   ],
+   "publisher": "Wiley",
+   "group": "Wiley",
+   "kind": "journal",
+   "file": "journals/new_phytologist.json",
+   "version": "1.1.1",
+   "sha256": "b3574e6304fddd765a8ae54665c20a8b581e30770cf01bacc8760e7121740a89",
+   "size": 27160,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "NJDnatbib.sty",
+    "lettersp.sty"
+   ],
+   "summary": "figures 80 and 170 mm, up to 226 mm deep; A4; reference style new-phytologist; LaTeX in the publisher's class USG",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "plant_cell",
+   "name": "Plant Cell",
+   "aliases": [
+    "The Plant Cell"
+   ],
+   "issn": [
+    "1040-4651",
+    "1532-298X"
+   ],
+   "publisher": "Oxford University Press",
+   "group": "Oxford University Press",
+   "kind": "journal",
+   "file": "journals/plant_cell.json",
+   "version": "1.1.0",
+   "sha256": "bf28aa72a4760b647736eae109e88cdeb3aa3bf0e77599d5a3aeb69d45669d85",
+   "size": 24671,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "oup-abbrvnat.bst",
+    "oup-authoring-template.cls"
+   ],
+   "summary": "figures 82.5 and 165 mm, up to 200 mm deep; US Letter; reference style the-plant-cell; LaTeX in the publisher's class oup-authoring-template",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "plos_genetics",
+   "name": "PLOS Genetics",
+   "aliases": [
+    "PLoS Genetics",
+    "PLoS Genet"
+   ],
+   "issn": [
+    "1553-7390",
+    "1553-7404"
+   ],
+   "publisher": "PLOS",
+   "group": "PLOS",
+   "kind": "journal",
+   "file": "journals/plos_genetics.json",
+   "version": "1.1.0",
+   "sha256": "13117d3e9c677ab87c548311e0bfb01ef55c72f583ae852c328e53b7b93b32c4",
+   "size": 22845,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "plos2025.bst"
+   ],
+   "summary": "figures 66.8, 132 and 190.5 mm, up to 222.3 mm deep; US Letter; reference style plos-genetics",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "pnas",
+   "name": "PNAS",
+   "aliases": [
+    "Proceedings of the National Academy of Sciences",
+    "Proc Natl Acad Sci USA"
+   ],
+   "issn": [
+    "0027-8424",
+    "1091-6490"
+   ],
+   "publisher": "National Academy of Sciences",
+   "group": "National Academy of Sciences",
+   "kind": "journal",
+   "file": "journals/pnas.json",
+   "version": "1.1.0",
+   "sha256": "fd0d4fb090599c223aa7a17205ea8b8ffaaa76db8497e7b16eefe1b7621a112a",
+   "size": 27747,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "jabbrv-ltwa-all.ldf",
+    "jabbrv-ltwa-en.ldf",
+    "jabbrv.sty",
+    "pnas-new.bst",
+    "pnas-new.cls",
+    "pnasresearcharticle.sty"
+   ],
+   "summary": "figures 87, 114 and 178 mm, up to 225 mm deep; US Letter; reference style pnas; LaTeX in the publisher's class pnas-new",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "science",
+   "name": "Science",
+   "aliases": [],
+   "issn": [
+    "0036-8075",
+    "1095-9203"
+   ],
+   "publisher": "AAAS (Science)",
+   "group": "AAAS (Science)",
+   "kind": "journal",
+   "file": "journals/science.json",
+   "version": "1.1.0",
+   "sha256": "426483da4097cb7138f0247436814d943dfa37b3f89288797f0cc6cb132018df",
+   "size": 20066,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "scicite.sty",
+    "sciencemag.bst"
+   ],
+   "summary": "figures 57, 121 and 184 mm, up to 199 mm deep; US Letter; reference style science",
+   "changes": [],
+   "older": []
+  },
+  {
+   "id": "plant_journal",
+   "name": "The Plant Journal",
+   "aliases": [
+    "Plant J"
+   ],
+   "issn": [
+    "0960-7412",
+    "1365-313X"
+   ],
+   "publisher": "Wiley",
+   "group": "Wiley",
+   "kind": "journal",
+   "file": "journals/plant_journal.json",
+   "version": "1.1.1",
+   "sha256": "30717b1c34a6c73784e952ce430c7d6eceea870e845c5573f4ea36c0de69e4f0",
+   "size": 29627,
+   "verified": "verified",
+   "updated": "2026-11-18",
+   "needs": [
+    "NJDnatbib.sty",
+    "lettersp.sty"
+   ],
+   "summary": "figures 80 and 168 mm, up to 226 mm deep; A4; reference style the-plant-journal; LaTeX in the publisher's class USG",
+   "changes": [],
+   "older": []
+  }
+ ]
+}

@@ -1,0 +1,159 @@
+// The citation picker: search Zotero, Paperpile and .bib files (and the document's own reference
+// list), choose one or more entries, and insert them as a citation.
+//
+// One click cites (Matthew, 22 Nov 2026: it sometimes took two). A click on a paper inserts it at
+// once, with any papers already gathered; ⌘-click (or ⇧-click) gathers papers for one citation of
+// several, without closing, and Insert (or Return) cites them. Return with none gathered cites the
+// paper marked in the list (the first; ↑ and ↓ move the mark). The paper is taken when the mouse
+// button goes down, so a list that changes under the pointer (the libraries' answer arriving, the
+// search typed on) can't swallow the click; and the list keeps its size, so nothing moves while
+// you aim.
+
+import { call } from "./rpc.js";
+import { openDialog, esc } from "./dialogs.js";
+import { samePaper } from "./citesearch.js";
+
+// What a click on a row does: "insert" (a plain click: cite it, with any gathered) or "gather"
+// (⌘ or ⇧ held: add it to the citation, or take it out, and keep choosing)
+export function clickAction(e) {
+  return e && (e.metaKey || e.ctrlKey || e.shiftKey) ? "gather" : "insert";
+}
+
+export function citationPicker(app, preselected = []) {
+  const body = document.createElement("div");
+  body.className = "cite-picker";
+  body.innerHTML = `<input type="search" placeholder="Search by author, title, year, journal or DOI" autocomplete="off">
+    <div class="cite-sources">Checking your reference managers…</div>
+    <div class="cite-results"></div>
+    <div class="cite-chosen"></div>
+    <div class="cite-hint">Click a paper to cite it. ⌘-click to choose several for one citation, then Insert.</div>`;
+  const input = body.querySelector("input");
+  const results = body.querySelector(".cite-results");
+  const chosenEl = body.querySelector(".cite-chosen");
+  const chosen = new Map(preselected.map((it) => [it.key, it]));
+  let latest = 0;
+  let finish = null;      // (openDialog's: closes it with a value)
+  let pressed = null;     // (the paper the mouse button went down on)
+  let marked = 0;         // (the row Return cites when none are gathered)
+
+  const showChosen = () => {
+    chosenEl.innerHTML = chosen.size
+      ? `Citing: ${[...chosen.values()].map((c) => `<span class="chip" data-key="${esc(c.key)}">${esc(c.authors || c.key)} ${esc(c.year)} ✕</span>`).join(" ")}`
+      : "";
+    for (const chip of chosenEl.querySelectorAll(".chip")) chip.onclick = () => { chosen.delete(chip.dataset.key); showChosen(); paintChosen(); };
+  };
+  const paintChosen = () => { for (const r of results.querySelectorAll(".cite-row")) r.classList.toggle("chosen", chosen.has(r.dataset.key)); };
+  const rows = () => [...results.querySelectorAll(".cite-row")];
+  const mark = (i) => {
+    const all = rows();
+    marked = Math.max(0, Math.min(i, all.length - 1));
+    all.forEach((r, k) => r.classList.toggle("marked", k === marked));
+    if (all[marked]) all[marked].scrollIntoView({ block: "nearest" });
+  };
+
+  // Cite: the gathered papers, with this one (a plain click, or Return)
+  const insert = (it) => {
+    if (it && !chosen.has(it.key)) chosen.set(it.key, it);
+    if (finish) finish([...chosen.values()]);
+  };
+  const gather = (it, div) => {
+    if (chosen.has(it.key)) chosen.delete(it.key); else chosen.set(it.key, it);
+    div.classList.toggle("chosen", chosen.has(it.key));
+    showChosen();
+  };
+
+  const row = (it) => {
+    const div = document.createElement("div");
+    div.className = "cite-row" + (chosen.has(it.key) ? " chosen" : "");
+    div.dataset.key = it.key;
+    div.__item = it;
+    div.innerHTML = `<div class="cite-title">${esc(it.title || "(no title)")}</div>
+      <div class="cite-meta">${esc(it.authors)}${it.year ? ` · ${esc(it.year)}` : ""}${it.journal ? ` · <i>${esc(it.journal)}</i>` : ""} <span class="cite-src">${esc(it.source)}</span></div>`;
+    div.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();   // (the search box keeps the typing cursor)
+      if (clickAction(e) === "gather") { gather(it, div); return; }
+      pressed = it;
+      div.classList.add("pressed");
+    });
+    return div;
+  };
+  // (the paper is cited as the button comes up: wherever the pointer is then, and whatever the list
+  // has become since it went down)
+  const onUp = () => {
+    const it = pressed;
+    pressed = null;
+    if (it) insert(it);
+  };
+  window.addEventListener("mouseup", onUp, true);
+
+  const search = async () => {
+    const q = input.value.trim();
+    const mine = app.localReferences(q);
+    const n = ++latest;
+    const head = (text) => Object.assign(document.createElement("div"), { className: "cite-head", textContent: text });
+    // (the whole list replaced at once: never empty in between)
+    const first = [];
+    if (mine.length) first.push(head("In this document"), ...mine.map(row));
+    const waiting = q ? Object.assign(document.createElement("div"), { className: "cite-wait", textContent: "Searching your libraries…" }) : null;
+    results.replaceChildren(...first, ...(waiting ? [waiting] : []));
+    mark(0);
+    if (!q) return;
+    let found = [];
+    try { found = await call("citations_search", q); } catch (e) { found = []; }
+    if (n !== latest) return;
+    const known = new Set(mine.map((m) => m.key));
+    const inDoc = app.references || [];
+    const fresh = found.filter((f) => !known.has(f.key) && !inDoc.some((r) => r.id === f.key || samePaper(r, f.csl || {})));
+    // (added below what's shown: nothing above moves)
+    const more = [];
+    if (fresh.length) more.push(head("Your libraries"), ...fresh.map(row));
+    else if (!mine.length) more.push(Object.assign(document.createElement("div"), { className: "cite-empty", textContent: "Nothing found. Check the sources above, or try fewer words." }));
+    if (waiting) waiting.replaceWith(...more); else results.append(...more);
+    mark(marked);
+  };
+
+  let timer = null;
+  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(search, 200); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); mark(marked + (e.key === "ArrowDown" ? 1 : -1)); }
+  });
+
+  call("citations_status").then((s) => {
+    const z = s.zotero === "connected" ? "Zotero: connected" : `Zotero: ${s.zotero}`;
+    const el = body.querySelector(".cite-sources");
+    el.innerHTML = `${esc(z)} · Paperpile: ${esc(s.paperpile)}${s.bib_files.length ? ` · ${s.bib_files.length} .bib file(s)` : ""} · <a href="#" class="cite-setup">Set up…</a>`;
+    el.title = el.textContent.replace(/ · Set up…$/, "");
+    body.querySelector(".cite-setup").onclick = (e) => { e.preventDefault(); app.citationSources(); };
+  }).catch(() => {});
+  showChosen();
+  search();
+
+  // Return: the gathered papers, else the marked one (search first if the typing hasn't been searched yet)
+  const onReturn = async () => {
+    if (chosen.size) return [...chosen.values()];
+    if (timer) { clearTimeout(timer); timer = null; await search(); }
+    const at = rows()[marked];
+    return at && at.__item ? [at.__item] : [];
+  };
+
+  const done = openDialog({
+    title: "Insert Citation",
+    body,
+    width: 620,
+    buttons: [{ label: "Cancel", value: null }, { label: "Insert", value: () => (chosen.size ? [...chosen.values()] : rows()[marked] ? [rows()[marked].__item] : []), primary: true }],
+    onOpen: (dlg, close) => {
+      finish = close;
+      input.focus();
+      // (Return in the search box: the gathered papers, else the marked one)
+      dlg.addEventListener("keydown", async (e) => {
+        if (e.key !== "Enter" || e.target !== input) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const items = await onReturn();
+        if (items.length) close(items);
+      }, true);
+    },
+  });
+  return done.finally(() => window.removeEventListener("mouseup", onUp, true));
+}

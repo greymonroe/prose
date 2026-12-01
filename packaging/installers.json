@@ -1,0 +1,7 @@
+{
+ "app": "prose",
+ "APP": "PROSE",
+ "self_updates": false,
+ "clipboard_note": false,
+ "start_flags": "-P "
+}

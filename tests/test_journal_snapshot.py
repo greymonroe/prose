@@ -1,0 +1,65 @@
+"""The journals moved from hand-kept Python tables into journal files (_labapp/builtin_journals,
+2026-11-17) without changing anything they make prose do: tests/journal_snapshot.py takes the same
+snapshot it took before the move (tests/data/journal_snapshot.json: at dcd28e8, then again at
+main a1fef76 with journal-groups' publishers) and they must match
+byte for byte: journal_meta/public() for every journal, its Typst variables, the sample's LaTeX
+package and Word export, Check for Submission's findings, the CSL corrections, the Word layouts.
+
+Only the order of the keys of the module's lookup tables (FIGURE_REFS, LEGENDS ...: the files' order
+now) may differ: nothing reads them in order. A deliberate change to a journal takes the snapshot
+again: python tests/journal_snapshot.py --write."""
+import json
+import os
+import subprocess
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ORDER_FREE = ("csl_overrides", "layouts", "FIGURE_REFS", "LEGENDS", "SUPPLEMENT", "ABBREVIATIONS", "TABLE_NOTES", "COVER_LETTER",
+              "STRUCTURE", "SUBMISSION", "STATEMENTS", "LIMITS", "HOUSE_STYLE", "HOUSE_FROM", "STATEMENT_SOURCES")
+
+
+def deliberate(before: dict) -> dict:
+    """The one change made on purpose since the snapshot: Cell's and The Plant Cell's rule that each
+    supplementary figure's legend names its main figure moved from editor/src/check.js (where it was
+    keyed by the journals' keys) into their files, supplement.legend_link. Check's findings are the
+    same; the journals' data gains the field."""
+    t = before["tables"]
+    for key, link in (("cell", "related"), ("plant_cell", "supports")):
+        for where in (t["public"][key]["supplement"], t["journals"][key]["supplement"], t["SUPPLEMENT"][key], t["each"][key]["supplement"]):
+            where["legend_link"] = link
+    return before
+
+
+def without_missing_fonts(snap: dict) -> dict:
+    """The Word export places figures by measuring the text in the journal's fonts (wordpages.py),
+    so a journal whose font this computer doesn't have (Palatino, the cover letter's, on Windows
+    and Linux: measured in a look-alike there) can't make the Mac's document.xml byte for byte:
+    that one hash isn't compared there."""
+    from prose import journals, wordpages
+    have = {fam for fam, _bold, _italic in wordpages.font_index()}
+    for key, j in journals.JOURNALS.items():
+        fonts = {st["font"].lower() for st in (j.get("styles") or {}).values() if st.get("font")}
+        if fonts - have and key in snap["word"]:
+            snap["word"][key].pop("document.xml", None)
+    return snap
+
+
+def canonical(snap: dict) -> str:
+    for name in ORDER_FREE:
+        if name in snap["tables"]:
+            snap["tables"][name] = dict(sorted(snap["tables"][name].items()))
+    return json.dumps(snap, ensure_ascii=False, indent=1)
+
+
+def test_every_journal_does_exactly_what_it_did_before_the_journal_files(tmp_path):
+    out = tmp_path / "now.json"
+    script = (f"import sys, json; sys.path.insert(0, {os.path.join(ROOT, 'tests')!r}); import journal_snapshot as s; "
+              f"open({str(out)!r}, 'w', encoding='utf-8').write(json.dumps(s.snapshot(), ensure_ascii=False))")
+    env = {**os.environ, "PYTHONPATH": ROOT}
+    subprocess.run([sys.executable, "-c", script], check=True, env=env, cwd=ROOT, timeout=900)
+    now = without_missing_fonts(json.loads(out.read_text(encoding="utf-8")))
+    before = without_missing_fonts(deliberate(json.load(open(os.path.join(ROOT, "tests", "data", "journal_snapshot.json"), encoding="utf-8"))))
+    if canonical(before) != canonical(now):
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        from journal_snapshot import differences
+        raise AssertionError("\n".join(differences(before, now)))

@@ -1,0 +1,165 @@
+// Document Info's authors and affiliations (app.js documentInfo): each author a card (given and
+// family name, the affiliations ticked from the list, corresponding, e-mail, ORCID iD), moved by
+// dragging its grip or with ↑ and ↓; the affiliations likewise. The numbers shown are the printed
+// ones (by first appearance, authorblock.js numbering), and follow every change in the dialog.
+
+import { numbering, affIds, moved } from "./authorblock.js";
+
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const list = (v) => (Array.isArray(v) ? v : []);
+
+let fresh = 0;
+const card = (a = {}, orig = "", keys = []) => `<div class="author-card" data-orig="${orig}" data-affs="${esc(keys.join(" "))}">
+  <div class="row author"><span class="grip" title="Drag to move this author">⠿</span><input placeholder="Given name" class="given" value="${esc(a.given || "")}"><input placeholder="Family name" class="family" value="${esc(a.family || "")}"><button type="button" class="aff-btn" title="Which affiliations">Affiliations</button><label><input type="checkbox" class="corr" ${a.corresponding === true || a.corresponding === "true" ? "checked" : ""}> Corresponding</label><span class="moves"><button type="button" class="up" title="Move up">↑</button><button type="button" class="down" title="Move down">↓</button><button type="button" class="remove" title="Remove this author">×</button></span></div>
+  <div class="row author-more"><input placeholder="Email" class="email" type="email" value="${esc(a.email || "")}"><input placeholder="ORCID iD (0000-0000-0000-0000)" class="orcid" value="${esc(a.orcid || "")}"></div>
+  <div class="aff-pick" hidden></div></div>`;
+const affRow = (f = {}, key = `n${fresh++}`) => `<div class="row affil" data-key="${esc(key)}"><span class="grip" title="Drag to move this affiliation">⠿</span><span class="aff-num" title="Its number on the page"></span><input placeholder="Department, institution, city, country" class="name" value="${esc(f.name || "")}"><span class="moves"><button type="button" class="up" title="Move up">↑</button><button type="button" class="down" title="Move down">↓</button><button type="button" class="remove" title="Remove this affiliation">×</button></span></div>`;
+
+// The section's HTML: the authors, Add Author, the affiliations, Add Affiliation
+export function authorsHTML(meta) {
+  const authors = list(meta.authors), affs = list(meta.affiliations);
+  const keyOf = new Map();
+  affs.forEach((f, k) => { const id = String(f.id ?? k + 1).trim(); if (!keyOf.has(id)) keyOf.set(id, `a${k}`); });
+  const cards = (authors.length ? authors : [{}]).map((a, i) => card(a, authors.length ? String(i) : "", affIds(a).map((id) => keyOf.get(id)).filter(Boolean)));
+  return `<h3>Authors</h3><p class="hint">In the order they’re printed: drag ⠿ or use ↑ ↓ to move one. Affiliation numbers follow the order the affiliations first appear.</p>
+    <div class="authors">${cards.join("")}</div><button type="button" class="add-author">Add Author</button>
+    <h3>Affiliations</h3><div class="affils">${(affs.length ? affs : [{}]).map((f, k) => affRow(f, affs.length ? `a${k}` : undefined)).join("")}</div><button type="button" class="add-affil">Add Affiliation</button>`;
+}
+
+// What the dialog says now: {authors, affiliations}, the affiliations numbered 1, 2… in the list's
+// order (Document Info's own numbers; the printed ones follow first appearance)
+export function readAuthors(body, meta) {
+  const old = list(meta.authors);
+  const rows = [...body.querySelectorAll(".affils .affil")].filter((r) => r.querySelector(".name").value.trim());
+  const idOf = new Map(rows.map((r, i) => [r.dataset.key, String(i + 1)]));
+  const affiliations = rows.map((r, i) => ({ id: String(i + 1), name: r.querySelector(".name").value.trim() }));
+  const authors = [...body.querySelectorAll(".authors .author-card")].map((c) => {
+    const was = c.dataset.orig !== "" && old[Number(c.dataset.orig)] ? { ...old[Number(c.dataset.orig)] } : {};
+    delete was.email; delete was.orcid;
+    const email = c.querySelector(".email").value.trim(), orcid = c.querySelector(".orcid").value.trim().replace(/^https?:\/\/(?:www\.)?orcid\.org\//, "");
+    const ids = (c.dataset.affs || "").split(" ").map((k) => idOf.get(k)).filter(Boolean);
+    return { ...was, given: c.querySelector(".given").value.trim(), family: c.querySelector(".family").value.trim(),
+      affiliation: ids.join(","), corresponding: c.querySelector(".corr").checked, ...(email ? { email } : {}), ...(orcid ? { orcid } : {}) };
+  }).filter((a) => a.given || a.family);
+  return { authors, affiliations };
+}
+
+// The printed numbers, shown: each author's button ("Affiliations 1, 3"), each affiliation's badge
+// ("–": no author has it, so it isn't printed)
+function renumber(body) {
+  const rows = [...body.querySelectorAll(".affils .affil")];
+  const meta = { affiliations: rows.map((r) => ({ id: r.dataset.key, name: r.querySelector(".name").value })),
+    authors: [...body.querySelectorAll(".authors .author-card")].map((c) => ({ given: c.querySelector(".given").value || "?", family: "", affiliation: (c.dataset.affs || "").split(" ").join(",") })) };
+  const nb = numbering(meta);
+  const num = new Map(nb.affiliations.map((f) => [rows[f.index].dataset.key, f.n]));
+  rows.forEach((r) => {
+    const n = num.get(r.dataset.key);
+    const b = r.querySelector(".aff-num");
+    b.textContent = n ? String(n) : r.querySelector(".name").value.trim() ? "–" : "";
+    b.title = n ? `Number ${n} on the page` : "No author has this affiliation, so it isn’t printed";
+  });
+  for (const c of body.querySelectorAll(".authors .author-card")) {
+    const ns = [...new Set((c.dataset.affs || "").split(" ").map((k) => num.get(k)).filter(Boolean))].sort((x, y) => x - y);
+    c.querySelector(".aff-btn").textContent = ns.length ? `Affiliations ${ns.join(", ")} ▾` : "Affiliations ▾";
+  }
+}
+
+// The affiliations to tick, under an author's card
+function openPick(c, body) {
+  const pick = c.querySelector(".aff-pick");
+  if (!pick.hidden) { pick.hidden = true; return; }
+  for (const p of body.querySelectorAll(".aff-pick")) p.hidden = true;
+  const chosen = new Set((c.dataset.affs || "").split(" ").filter(Boolean));
+  const rows = [...body.querySelectorAll(".affils .affil")].filter((r) => r.querySelector(".name").value.trim());
+  pick.innerHTML = rows.length ? rows.map((r) => `<label class="check"><input type="checkbox" data-key="${esc(r.dataset.key)}" ${chosen.has(r.dataset.key) ? "checked" : ""}> ${esc(r.querySelector(".name").value.trim())}</label>`).join("")
+    : '<p class="hint">Add the affiliations below first.</p>';
+  pick.hidden = false;
+}
+
+// A list's item moved from one place to another (cards or affiliation rows)
+function place(box, item, to) {
+  const items = [...box.children];
+  const order = moved(items, items.indexOf(item), to);
+  for (const x of order) box.appendChild(x);
+}
+
+// Dragging by the grip: the item follows the pointer's place among the others (pointer events, so the
+// dialog's scrolling and inputs aren't upset)
+function dragging(body, onMove) {
+  body.addEventListener("mousedown", (e) => {
+    const grip = e.target.closest(".grip");
+    if (!grip) return;
+    const item = grip.closest(".author-card, .affil");
+    const box = item.parentElement;
+    e.preventDefault();
+    item.classList.add("dragging");
+    const move = (ev) => {
+      const others = [...box.children].filter((x) => x !== item);
+      let to = others.length;
+      for (let i = 0; i < others.length; i++) {
+        const r = others[i].getBoundingClientRect();
+        if (ev.clientY < r.top + r.height / 2) { to = i; break; }
+      }
+      if ([...box.children].indexOf(item) !== to) { place(box, item, to); onMove(); }
+    };
+    const up = () => { item.classList.remove("dragging"); window.removeEventListener("mousemove", move); window.removeEventListener("mouseup", up); };
+    window.addEventListener("mousemove", move);
+    window.addEventListener("mouseup", up);
+  });
+}
+
+// The section made live in the dialog's body
+export function attachAuthors(body) {
+  const authors = body.querySelector(".authors"), affils = body.querySelector(".affils");
+  const again = () => renumber(body);
+  body.querySelector(".add-author").onclick = () => { authors.insertAdjacentHTML("beforeend", card()); again(); authors.lastElementChild.querySelector(".given").focus(); };
+  body.querySelector(".add-affil").onclick = () => { affils.insertAdjacentHTML("beforeend", affRow()); again(); affils.lastElementChild.querySelector(".name").focus(); };
+  body.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) {
+      const tick = e.target.closest(".aff-pick input[type=checkbox]");
+      if (tick) {
+        const c = tick.closest(".author-card");
+        c.dataset.affs = [...c.querySelectorAll(".aff-pick input:checked")].map((x) => x.dataset.key).join(" ");
+        again();
+      }
+      return;
+    }
+    const item = b.closest(".author-card, .affil");
+    if (!item) return;
+    const box = item.parentElement, at = [...box.children].indexOf(item);
+    if (b.classList.contains("up")) place(box, item, at - 1);
+    else if (b.classList.contains("down")) place(box, item, at + 1);
+    else if (b.classList.contains("remove")) {
+      if (item.classList.contains("affil")) for (const c of body.querySelectorAll(".author-card")) c.dataset.affs = (c.dataset.affs || "").split(" ").filter((k) => k && k !== item.dataset.key).join(" ");
+      item.remove();
+      if (!box.children.length) box.insertAdjacentHTML("beforeend", box === authors ? card() : affRow());
+    } else if (b.classList.contains("aff-btn")) { openPick(item, body); return; }
+    else return;
+    again();
+  });
+  body.addEventListener("input", (e) => { if (e.target.closest(".affil")) again(); });
+  dragging(body, again);
+  again();
+}
+
+// The dialog opened at an author ({author: index, field: "given"|"orcid"|"email"}) or an affiliation
+// ({affiliation: index}): its field focused and shown
+export function focusAuthors(body, focus = {}) {
+  let el = null;
+  if (Number.isInteger(focus.author)) {
+    const c = body.querySelector(`.author-card[data-orig="${focus.author}"]`);
+    if (c) el = c.querySelector(`.${["given", "family", "email", "orcid"].includes(focus.field) ? focus.field : "given"}`);
+  } else if (Number.isInteger(focus.affiliation)) {
+    const r = body.querySelector(`.affil[data-key="a${focus.affiliation}"]`);
+    if (r) el = r.querySelector(".name");
+  }
+  if (!el) return false;
+  const item = el.closest(".author-card, .affil");
+  item.classList.add("flash");
+  setTimeout(() => item.classList.remove("flash"), 1600);
+  el.scrollIntoView({ block: "center" });
+  el.focus();
+  el.select?.();
+  return true;
+}

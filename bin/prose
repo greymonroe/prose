@@ -1,0 +1,19 @@
+#!/bin/bash
+# Start prose on macOS or Linux (from the project folder, with Python from its conda environment,
+# "prose": environment.yml): PROSE_PYTHON if it's set, else the environment wherever conda keeps
+# it, else the python3 on the PATH. (Windows: bin\prose.cmd.)
+cd "$(dirname "$0")/.." || exit 1
+py="${PROSE_PYTHON:-}"
+if [ -z "$py" ]; then
+  roots=()
+  [ -n "${CONDA_EXE:-}" ] && roots+=("$(dirname "$(dirname "$CONDA_EXE")")")
+  roots+=(/opt/anaconda3 /opt/miniconda3 "$HOME/miniforge3" "$HOME/miniconda3" "$HOME/anaconda3" "$HOME/mambaforge"
+          /opt/homebrew/Caskroom/miniforge/base /usr/local/anaconda3 /opt/conda)
+  for root in "${roots[@]}"; do
+    if [ -x "$root/envs/prose/bin/python" ]; then
+      py="$root/envs/prose/bin/python"
+      break
+    fi
+  done
+fi
+exec "${py:-python3}" -m prose "$@"

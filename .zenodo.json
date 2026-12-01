@@ -1,0 +1,19 @@
+{
+  "title": "prose",
+  "upload_type": "software",
+  "description": "<p>A word processor for scientific papers and theses. It typesets its pages with Typst as you write, places figures as they are, follows each journal's reference and house style, and exports PDF, Word files and the journal's own LaTeX template.</p>",
+  "creators": [
+    {
+      "name": "Davis, Matthew",
+      "orcid": "0009-0004-8933-349X"
+    }
+  ],
+  "license": "mit",
+  "keywords": [
+    "word processor",
+    "scientific writing",
+    "manuscripts",
+    "typesetting",
+    "journal templates"
+  ]
+}

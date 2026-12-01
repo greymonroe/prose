@@ -1,0 +1,46 @@
+# Genome Research: LaTeX template source (provisional)
+
+**Status: provisional.** Made 2026-11-13 without Genome Research's author guidelines.
+genome.cshlp.org turns automated readers away with a sign-in check, so the guidelines couldn't be
+read, and no publisher LaTeX class or bibliography style could be downloaded or confirmed to exist.
+prose marks the template provisional (`"provisional": true` in `template.json`). The journal
+chooser and the export message say so.
+
+## What it is
+
+- A plain manuscript on the standard `article` class: US Letter, 1 inch margins, 12 pt Times
+  (`newtxtext`/`newtxmath`), unnumbered headings and bold "Figure 1." / "Table 1." captions. The
+  Submission Version adds line numbers and double spacing, as in prose's other templates.
+- The page, font and figure label come from prose's own data for the journal: mosaic's Genome
+  Research entry (the shared journal table, `prose/_labapp/journals.py`: 84.5 mm column, 175 mm full width, 238 mm text
+  depth) and `prose/journals.py`.
+- **References** are written out by pandoc in the journal's style, not by BibTeX
+  (`"citations": "csl"` in `template.json`). The style is `templates/csl/genome_research.csl`:
+  the CSL project's "Cold Spring Harbor Laboratory Press" style, fetched by `tools/fetch_csl.py`.
+  It gives citations as "(Smith 2020; Jones 2019)" and an alphabetical list ("Smith A. 2020. A
+  made-up paper. Journal of Examples 12: 34–56."), the same as prose's pages and Word export.
+  The zip still includes `references.bib`, in case the journal's production wants BibTeX.
+- No files from the publisher: `template.json` lists none.
+
+## Changes from a plain article
+
+- `newtxtext` loads with `defaultsups`, so superscripts (affiliation numbers, footnote marks) are
+  LaTeX's own. The font's superior figures don't come through under XeTeX, which prose's compile
+  check uses.
+- pandoc's own definitions for a written-out reference list (`CSLReferences`, `\citeproc`) are
+  copied from pandoc 3.14's default LaTeX template.
+
+## To check against the guidelines
+
+Once the guidelines can be read (save
+<https://genome.cshlp.org/site/misc/ifora.xhtml> and
+<https://genome.cshlp.org/site/misc/ifora_mspreparation.xhtml> as PDFs):
+
+- whether Genome Research offers a LaTeX class or BibTeX style of its own
+- the title page: running title, keywords, corresponding author's details
+- abstract length and form, section order and headings
+- line numbering, spacing and font size for submission
+- where figure legends and tables go (in the text or at the end)
+- the reference format, against the CSL style used here
+
+Then set `"provisional"` to false or remove it.

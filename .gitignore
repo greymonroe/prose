@@ -1,0 +1,23 @@
+# Logs and build output
+claude-commands.log
+*.aux
+*.log
+*.synctex.gz
+
+# Node and Python build leftovers (the built editor bundle, prose/ui/js/editor.js, is kept; the
+# self-test's build of it, made beside it by editor/build.mjs, isn't)
+prose/ui/js/editor-selftest.js
+editor/node_modules/
+__pycache__/
+.pytest_cache/
+*.pyc
+dist/
+build/
+*.egg-info/
+
+# Git worktrees of this repo (git worktree add .worktrees/<name>), and the journal library's own
+# checkout (github.com/matthewwdavis/prose-journals; prose itself downloads the library from GitHub)
+.worktrees/
+journals-library/
+selftest-alone.json
+selftest-alone.md

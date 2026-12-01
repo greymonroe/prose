@@ -1,0 +1,222 @@
+%% prose: pandoc template following Science's LaTeX template for the Science-family journals
+%% (science_template.tex v1.1, April 2026; its preamble as in v1.0). Science has no class file: its template is the
+%% article class with the preamble below, kept as Science wrote it, followed by what pandoc's
+%% output needs. See SOURCE.md.
+
+%%%%%%%%%%%%%%%% START OF PREAMBLE %%%%%%%%%%%%%%%
+
+% Use the basic LaTeX article class, 12pt text
+\documentclass[12pt]{article}
+
+% Science uses Times font. If you don't have this installed (most LaTeX installations will be
+% fine) or prefer the old Computer Modern fonts, comment out the following line
+\usepackage{newtxtext,newtxmath}
+
+% Allow external graphics files
+\usepackage{graphicx}
+
+% Use US letter sized paper with 1 inch margins
+\usepackage[letterpaper,margin=1in]{geometry}
+
+% Double line spacing, including in captions
+\linespread{1.5} % For some reason double spacing is 1.5, not 2.0!
+
+% One space after each sentence
+\frenchspacing
+
+% Abstract formatting and spacing - no heading
+\renewenvironment{abstract}
+	{\quotation}
+	{\endquotation}
+
+% No date in the title section
+\date{}
+
+% Reference section heading
+\renewcommand\refname{References and Notes}
+
+% Figure and Table labels in bold
+\makeatletter
+\renewcommand{\fnum@figure}{\textbf{Figure \thefigure}}
+\renewcommand{\fnum@table}{\textbf{Table \thetable}}
+\makeatother
+
+% Call the accompanying scicite.sty package.
+% This formats citation numbers in Science style.
+\usepackage{scicite}
+
+% Provides the \url command, and fixes a crash if URLs or DOIs contain underscores
+\usepackage{url}
+
+%%%%%%%%%%%% CUSTOM COMMANDS AND PACKAGES %%%%%%%%%%%%
+
+% prose: what pandoc's output needs. (Science asks for no packages beyond its template's; these
+% are the ones pandoc's tables, landscape pages and links can't do without. newtxmath already
+% loads amsmath and provides the amssymb symbols, which must not be loaded beside it.)
+\usepackage{longtable,booktabs,array}
+\usepackage{multirow}
+\usepackage{calc}
+\usepackage{etoolbox}
+\usepackage{pdflscape}
+$if(prose-color)$
+\usepackage{xcolor}
+$endif$
+\usepackage[hidelinks]{hyperref}
+$if(submission)$
+\usepackage{lineno}
+$endif$
+
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{%
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+\makeatother
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+
+% Science headings are not numbered
+\setcounter{secnumdepth}{0}
+
+% Citations: Science asks for \cite only (scicite.sty). pandoc writes natbib's commands, so
+% they map onto \cite; sciencemag.bst is numeric with no author names, so \citet prints the
+% number too.
+\makeatletter
+\def\prose@ifempty#1{\if\relax\detokenize{#1}\relax\expandafter\@firstoftwo\else\expandafter\@secondoftwo\fi}
+\newcommand*\citep{\@ifnextchar[\prose@citep@i\cite}
+\def\prose@citep@i[#1]{\@ifnextchar[{\prose@citep@ii{#1}}{\prose@citep@ii{}[#1]}}
+\def\prose@citep@ii#1[#2]#3{\prose@ifempty{#1}{}{#1~}\prose@ifempty{#2}{\cite{#3}}{\cite[#2]{#3}}}
+\newcommand*\citealp{\@ifnextchar[\prose@citealp@i\citen}
+\def\prose@citealp@i[#1]{\@ifnextchar[{\prose@citealp@ii{#1}}{\prose@citealp@ii{}[#1]}}
+\def\prose@citealp@ii#1[#2]#3{\prose@ifempty{#1}{}{#1~}\citen{#3}\prose@ifempty{#2}{}{, #2}}
+\let\citet\citep
+\let\citeyearpar\citep
+\let\citealt\citealp
+\let\citeyear\citealp
+\newcommand*\citeauthor[1]{}
+\newcommand\citetext[1]{\citeleft{\itshape #1}\citeright}
+% scicite.sty uses \@safe@activesfalse for a citation with a note, \cite[p.~3]{key}, but only
+% babel defines it (cite.sty, which scicite adapts, defines it as empty when babel is absent)
+\providecommand\@safe@activesfalse{}
+\makeatother
+
+$if(supplementary)$
+% Supplementary material: figures, tables and equations S1, S2...
+\renewcommand{\thefigure}{S\arabic{figure}}
+\renewcommand{\thetable}{S\arabic{table}}
+\renewcommand{\theequation}{S\arabic{equation}}
+$endif$
+%% prose: a legend's number as Science prints its articles, "Fig. 1." in bold, where the template
+%% above has "Figure 1:" (the title and panel letters come with the legend: prose.lua style_legend)
+\usepackage[labelfont=bf,labelsep=period,font=small]{caption}   % (legends at the journal's size, 0.9 of the text: prose/journals.py LEGENDS)
+\makeatletter
+\renewcommand{\fnum@figure}{\textbf{Fig. \thefigure}}
+\makeatother
+
+%%%%%%%%%%%%%%%% TITLE AND AUTHORS %%%%%%%%%%%%%%%%
+
+% Title of the paper.
+\def\scititle{
+	$title$
+}
+% Store the title in a variable for reuse in the supplement (otherwise \maketitle deletes it)
+\title{\bfseries \boldmath \scititle}
+
+% Author and institution list.
+\providecommand{\prosecorresponding}{}
+$for(authors)$
+$if(it.corresponding)$
+\renewcommand{\prosecorresponding}{\and\small$$^\ast$$Corresponding author.$if(it.email)$ Email: $it.email$$endif$}
+$endif$
+$endfor$
+$if(authors)$
+\author{
+	$for(authors)$$it.given$~$it.family$$$^{$it.affiliation$$if(it.corresponding)$\ast$endif$}$$$sep$,
+	$endfor$$for(affiliations)$\and
+	\small$$^{$it.id$}$$$it.name$.$endfor$
+	\prosecorresponding
+}
+$else$
+%% (no authors yet)
+\author{}
+$endif$
+$if(keywords)$
+% Science manuscripts have no keywords; kept here unprinted
+\newcommand{\prosekeywords}{$for(keywords)$$keywords$$sep$, $endfor$}
+$endif$
+
+%%%%%%%%%%%%%%%%% END OF PREAMBLE %%%%%%%%%%%%%%%%
+
+
+%%%%%%%%%%%%%%%% START OF MAIN TEXT %%%%%%%%%%%%%%%
+%% prose: figures kept in their section (a float barrier before each heading, prose.lua)
+\usepackage{placeins}
+%% prose: no word broken with a hyphen at a line's end unless Layout > Hyphenate is on (a little
+%% more stretch between words instead, so the lines stay inside the margins). On, the title, the
+%% authors and the headings still aren't hyphenated, and \texorpdfstring keeps that out of the PDF's
+%% bookmarks (prose.lua)
+$if(hyphenate)$
+\providecommand{\texorpdfstring}[2]{#1}
+$else$
+\hyphenpenalty=10000
+\emergencystretch=3em
+$endif$
+%% prose: a table's number as on prose's pages and in Word, with the journal's separator from
+%% prose/journals.py LEGENDS ("Table 1.", "Table 1 |" or "Table 1"), in bold, then its title
+\makeatletter
+\def\prose@sep@period{.}\def\prose@sep@bar{\space|}\def\prose@sep@none{}
+\def\prose@tsep{\csname prose@sep@$if(prose-table-sep)$$prose-table-sep$$else$period$endif$\endcsname}
+\@ifpackageloaded{caption}{%
+  \DeclareCaptionLabelSeparator{prose}{\prose@tsep\space}%
+  \DeclareCaptionLabelFormat{prose}{#1\nobreakspace#2}%
+  \captionsetup[table]{$if(supplementary)$$else$labelformat=prose,$endif$labelsep=prose,labelfont+=bf,textfont+=md}%
+  $if(supplementary)$$else$\AtBeginDocument{\renewcommand\tablename{Table}}$endif$%
+}{%
+  %% (after the class's own definitions, some of which it makes at the document's start; #1 is
+  %% \@firstofone, or \@gobble for a caption without a number)
+  \AtBeginDocument{%
+    $if(supplementary)$$else$\renewcommand\tablename{Table}$endif$%
+    \def\fnum@table{\tablename\nobreakspace\thetable}%
+    \def\LT@makecaption#1#2#3{%
+      \LT@mcol\LT@cols c{\hbox to\z@{\hss\parbox[t]\LTcapwidth{%
+        \sbox\@tempboxa{#1{\textbf{#2\prose@tsep}\space}#3}%
+        \ifdim\wd\@tempboxa>\hsize #1{\textbf{#2\prose@tsep}\space}#3%
+        \else\hbox to\hsize{\hfil\box\@tempboxa\hfil}\fi
+        \endgraf\vskip\baselineskip}%
+      \hss}}}}%
+}
+\makeatother
+
+\begin{document}
+
+% Insert the title and author list
+\maketitle
+$if(submission)$
+\linenumbers
+$endif$
+
+$if(abstract)$
+% Abstract, in bold
+\begin{abstract} \bfseries \boldmath
+$abstract$
+\end{abstract}
+$endif$
+
+$body$
+
+$if(bibstem)$
+%%%%%%%%%%%%%%%% REFERENCES %%%%%%%%%%%%%%%
+
+\clearpage % Clear all remaining figures and tables then start a new page
+
+\bibliography{$bibstem$}
+\bibliographystyle{sciencemag}
+$endif$
+
+\end{document}

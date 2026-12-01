@@ -1,0 +1,26 @@
+# How to cite prose. GitHub's "Cite this repository" and Zenodo read this file; prose's
+# Help > Cite prose reads its copy in prose/data/CITATION.cff (the two are kept the same, and each
+# release sets their version and date).
+cff-version: 1.2.0
+message: "If you use prose in your work, please cite it as below."
+title: prose
+abstract: >-
+  A word processor for scientific papers and theses. It typesets its pages with Typst as you
+  write, places figures as they are, follows each journal's reference and house style, and
+  exports PDF, Word files and the journal's own LaTeX template.
+type: software
+authors:
+  - family-names: Davis
+    given-names: Matthew
+    orcid: "https://orcid.org/0009-0004-8933-349X"
+version: "0.1.0"
+date-released: "2026-11-13"
+license: MIT
+repository-code: "https://github.com/matthewwdavis/prose"
+url: "https://github.com/matthewwdavis/prose"
+keywords:
+  - word processor
+  - scientific writing
+  - manuscripts
+  - typesetting
+  - journal templates

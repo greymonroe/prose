@@ -1,0 +1,30 @@
+name: Add a paper that used prose
+description: A published paper, preprint or thesis written in prose, for the README's list
+title: "Paper: "
+labels: ["paper"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us! Papers, preprints and theses written with prose are listed in the README under "Papers using prose".
+  - type: textarea
+    id: reference
+    attributes:
+      label: The paper
+      description: The full reference, as you would write it in a reference list (authors, year, title, journal, preprint server or university).
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: DOI or link
+      placeholder: https://doi.org/10.1101/...
+    validations:
+      required: true
+  - type: checkboxes
+    id: ok
+    attributes:
+      label: Listing it
+      options:
+        - label: The paper is published or posted publicly, and it's fine to list it in the README.
+          required: true

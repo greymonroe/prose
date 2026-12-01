@@ -1,0 +1,276 @@
+%% prose: pandoc template wrapping PNAS's pnas-new class (two-column research article).
+%% The class, style and bibliography files are PNAS's own (pnas-new.cls v1.47, 2025/11/01);
+%% the layout follows PNAS's Overleaf research-report template. See SOURCE.md.
+\documentclass[9pt,twocolumn,twoside]{pnas-new}
+\templatetype{pnasresearcharticle}
+\articletype{$if(classification)$$classification$$endif$}
+%% prose: PNAS's footer without the template's placeholders ("LaTex v2025 Vol. XXX No. XX
+%% eXXXXXXXXXX"): "PNAS" and the date it was typeset, the page numbers as the class prints them
+\fancyfoot[LO]{\footerfont \textbf{PNAS}\hspace{7pt}\today}
+\makeatletter
+\appto\ps@firststyle{\fancyfoot[L]{\footerfont \textbf{PNAS}\hspace{7pt}\today}}
+\makeatother
+
+%% What pandoc's output needs beyond the class (pnas-new already loads graphicx, amsmath,
+%% amssymb, booktabs, etoolbox, xcolor, natbib [numbers] and hyperref)
+\usepackage{longtable,array}
+\usepackage{multirow}
+\usepackage{calc}
+\usepackage{pdflscape}
+$if(prose-color)$
+\usepackage{xcolor}
+$endif$
+%% PNAS compiles with pdfLaTeX, where the class's Latin Modern and Helvetica fonts load in
+%% LaTeX's 8-bit encoding. Under XeTeX (prose's check) that encoding must be asked for, or
+%% Helvetica is missing and sans serif text falls back to the serif face.
+\ifxetex\usepackage[T1]{fontenc}\fi
+$if(submission)$
+\usepackage{setspace}
+\doublespacing
+$else$
+%% The standard version is a clean copy. PNAS's class marks every page DRAFT and draws a
+%% line-number ruler in both margins, for review; the submission version keeps both.
+\setboolean{displaywatermark}{false}
+\makeatletter
+\def\PNAS@linecountLO{}\def\PNAS@linecountRO{}\def\PNAS@linecountLE{}\def\PNAS@linecountRE{}
+\def\PNAS@linecountsecpageLO{}\def\PNAS@linecountsecpageRO{}\def\PNAS@linecountsecpageLE{}\def\PNAS@linecountsecpageRE{}
+%% Page 1's style defines its own ruler each time it is used: clear its header afterwards
+\appto\ps@firststyle{\fancyhead{}}
+\makeatother
+$endif$
+
+%% Pieces pandoc's own template normally provides
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{%
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+\makeatother
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+
+%% PNAS headings are not numbered
+\setcounter{secnumdepth}{0}
+
+%% pnas-new.bst is numeric and gives no author names, so \citet prints the number like \citep
+\let\citet\citep
+
+$if(supplementary)$
+\renewcommand{\thefigure}{S\arabic{figure}}
+\renewcommand{\thetable}{S\arabic{table}}
+\renewcommand{\theequation}{S\arabic{equation}}
+$endif$
+
+\makeatletter
+%% The PNAS logo (PNAS_Logo.pdf) comes only with PNAS's Overleaf template; the class needs it
+%% for the page-1 header. Without the file the header shows the word PNAS in its place.
+\IfFileExists{PNAS_Logo.pdf}{}{%
+  \patchcmd{\@maketitle}%
+    {\includegraphics[height=24.5pt,width=66.4pt]{PNAS_Logo.pdf}}%
+    {\raisebox{0pt}[24.5pt][0pt]{\makebox[66.4pt][l]{\sffamily\bfseries\fontsize{21}{21}\selectfont PNAS}}}%
+    {}{}}
+
+%% Page 1: the class sets page 1's text column wide (\Firstpage) and expects the author to type
+%% \Endparasplit where page 1 ends. prose finds that point itself: each paragraph that starts on
+%% page 1 keeps the wide measure for the lines that still fit in the column, ends the column
+%% after them, and sets the rest at the normal column width (as \Parasplit would).
+\newcount\prose@left
+\newcount\prose@i
+\newdimen\prose@wide
+\newdimen\prose@narrow
+\newif\ifprose@split
+\newtoks\prose@shape
+\newtoks\prose@pens
+\def\prose@addlines{%
+  \ifnum\prose@i<\prose@left
+    \advance\prose@i\@ne
+    \prose@shape\expandafter{\the\prose@shape 0pt \prose@wide}%
+    \ifnum\prose@i<\prose@left \prose@pens\expandafter{\the\prose@pens 0 }%
+    \else \prose@pens\expandafter{\the\prose@pens -10000 }\fi
+    \expandafter\prose@addlines
+  \fi}
+\def\prose@splitpar{%
+  % lines that still fit in page 1's first column, keeping one in hand
+  \prose@left=\numexpr(\pagegoal-\pagetotal)/\baselineskip-1\relax
+  \ifdim\pagegoal=\maxdimen \prose@left\z@ \fi
+  \ifnum\prose@left>\@ne
+    \prose@shape{}\prose@pens{}\prose@i\z@
+    \prose@addlines
+    % the column break after those lines: exactly -10000 (LaTeX reads lower values as its own
+    % output codes), so nothing may be added to it there
+    \clubpenalty\z@ \widowpenalty\z@ \brokenpenalty\z@
+    \edef\prose@tmp{%
+      \parshape \the\numexpr\prose@left+1\relax\space \the\prose@shape 0pt \the\prose@narrow\relax
+      \interlinepenalties \the\numexpr\prose@left+1\relax\space \the\prose@pens \the\interlinepenalty\relax}%
+    \prose@tmp
+  \else
+    \parshape \@ne \z@ \prose@narrow
+  \fi}
+\def\prose@endsplit{%
+  \global\prose@splitfalse
+  \global\hsize\prose@narrow \global\linewidth\prose@narrow \global\columnwidth\prose@narrow
+  \global\clubpenalty\@clubpenalty \global\widowpenalty\prose@widow \global\brokenpenalty\prose@broken}
+\def\prose@firstpar{%
+  \ifprose@split\ifdim\hsize=\prose@wide
+    \ifnum\c@page=\@ne
+      \if@firstcolumn
+        \ifnum\parshape=\z@\ifdim\hangindent=\z@ \prose@splitpar \fi\fi
+      \else \prose@endsplit \fi
+    \else \prose@endsplit \fi
+  \fi\fi}
+%% The class fills page 1's second column (significance statement, affiliations) only when the
+%% first column ends with a column break, not with \clearpage (which stops with "Not in outer
+%% par mode"). So a \clearpage met while page 1's first column is still open ends that column
+%% first: a short paper, a page break or a landscape page on page 1.
+\let\prose@clearpage\clearpage
+\def\clearpage{%
+  \ifprose@split\ifnum\c@page=\@ne\if@firstcolumn\par\vfill\eject\fi\fi\fi
+  \prose@clearpage}
+\def\prosefirstpage{%
+  \Firstpage
+  \prose@wide=\hsize \prose@narrow=247pt % the class's column width (see \normalcolwidth)
+  \edef\prose@widow{\the\widowpenalty}\edef\prose@broken{\the\brokenpenalty}%
+  \prose@splittrue
+  \let\prose@everypar\everypar \newtoks\everypar
+  \prose@everypar{\the\everypar\prose@firstpar}}
+
+%% Floats met on page 1 wait until page 1 is done (page 1 holds the title, abstract and the
+%% significance column; a float there would land above the abstract)
+\long\def\prose@afterfirst#1{%
+  \ifnum\c@page=\@ne\if@firstcolumn \afterpage{#1}\else #1\fi\else #1\fi}
+
+%% Figures: prose places each at its true size. A figure wider than a column (by more than half
+%% the column gap, so an 89 mm figure still counts as one column) spans both columns; the rest
+%% sit in one column.
+\newsavebox\prose@figbox
+\renewenvironment{figure}[1][tbp]{\def\prose@figpos{#1}\collect@body\prose@figure}{}
+\long\def\prose@figure#1{\expandafter\prose@afterfirst\expandafter{%
+  \expandafter\prose@placefig\expandafter{\prose@figpos}{#1}}}
+\def\prose@justbox{\@ifnextchar[\prose@justbox@i\@firstofone}
+\def\prose@justbox@i[#1]{\@ifnextchar[\prose@justbox@ii\@firstofone}
+\def\prose@justbox@ii[#1]#2{#2}
+\def\prose@nocaption{\@ifnextchar[\prose@nocaption@i\@gobble}
+\def\prose@nocaption@i[#1]#2{}
+\long\def\prose@placefig#1#2{%
+  % the picture's own width: the figure's contents without the caption, at natural width
+  \setbox\prose@figbox\hbox{\let\makebox\prose@justbox \let\caption\prose@nocaption \let\label\@gobble #2}%
+  \ifdim\wd\prose@figbox>\dimexpr\prose@narrow+9pt\relax
+    \@dblfloat{figure}[#1]\textwidth\hsize #2\end@dblfloat
+  \else
+    \@float{figure}[#1]\textwidth\hsize #2\end@float
+  \fi}
+% (\textwidth\hsize: the filter's \makebox[\textwidth] then centres on the float's own width)
+
+%% Tables: longtable can't run in two-column mode, so each table is set as a page-wide float
+%% in PNAS's table type (sans serif, 7.5 pt)
+\let\prose@longtable\longtable
+\let\prose@endlongtable\endlongtable
+\renewenvironment{longtable}{\collect@body\prose@table}{}
+\long\def\prose@table#1{\prose@afterfirst{\prose@placetable{#1}}}
+\long\def\prose@placetable#1{%
+  \par\csname table*\endcsname[tbp]\@twocolumnfalse
+  \minipage{\textwidth}\sffamily\fontsize{7.5}{10}\selectfont
+  \prose@longtable#1\prose@endlongtable
+  \endminipage\@twocolumntrue\csname endtable*\endcsname}
+\makeatother
+
+%% prose: figures kept in their section (a float barrier before each heading, prose.lua)
+\usepackage{placeins}
+%% prose: no word broken with a hyphen at a line's end unless Layout > Hyphenate is on (a little
+%% more stretch between words instead, so the lines stay inside the margins). On, the title, the
+%% authors and the headings still aren't hyphenated, and \texorpdfstring keeps that out of the PDF's
+%% bookmarks (prose.lua)
+$if(hyphenate)$
+\providecommand{\texorpdfstring}[2]{#1}
+$else$
+\hyphenpenalty=10000
+\emergencystretch=3em
+$endif$
+%% prose: a table's number as on prose's pages and in Word, with the journal's separator from
+%% prose/journals.py LEGENDS ("Table 1.", "Table 1 |" or "Table 1"), in bold, then its title
+\makeatletter
+\def\prose@sep@period{.}\def\prose@sep@bar{\space|}\def\prose@sep@none{}
+\def\prose@tsep{\csname prose@sep@$if(prose-table-sep)$$prose-table-sep$$else$period$endif$\endcsname}
+\@ifpackageloaded{caption}{%
+  \DeclareCaptionLabelSeparator{prose}{\prose@tsep\space}%
+  \DeclareCaptionLabelFormat{prose}{#1\nobreakspace#2}%
+  \captionsetup[table]{$if(supplementary)$$else$labelformat=prose,$endif$labelsep=prose,labelfont+=bf,textfont+=md}%
+  $if(supplementary)$$else$\AtBeginDocument{\renewcommand\tablename{Table}}$endif$%
+}{%
+  %% (after the class's own definitions, some of which it makes at the document's start; #1 is
+  %% \@firstofone, or \@gobble for a caption without a number)
+  \AtBeginDocument{%
+    $if(supplementary)$$else$\renewcommand\tablename{Table}$endif$%
+    \def\fnum@table{\tablename\nobreakspace\thetable}%
+    \def\LT@makecaption#1#2#3{%
+      \LT@mcol\LT@cols c{\hbox to\z@{\hss\parbox[t]\LTcapwidth{%
+        \sbox\@tempboxa{#1{\textbf{#2\prose@tsep}\space}#3}%
+        \ifdim\wd\@tempboxa>\hsize #1{\textbf{#2\prose@tsep}\space}#3%
+        \else\hbox to\hsize{\hfil\box\@tempboxa\hfil}\fi
+        \endgraf\vskip\baselineskip}%
+      \hss}}}}%
+}
+\makeatother
+
+\begin{document}
+
+\title{$title$}
+
+$for(authors)$
+\author[$it.affiliation$$if(it.corresponding)$$if(it.affiliation)$,$endif$*$endif$]{$it.given$ $it.family$}
+$endfor$
+
+$for(affiliations)$
+\affil[$it.id$]{$it.name$}
+$endfor$
+
+$for(authors)$
+$if(it.corresponding)$
+\correspondingauthor{\textsuperscript{*}To whom correspondence should be addressed.$if(it.email)$ Email: $it.email$$endif$}
+$endif$
+$endfor$
+
+$if(significance)$
+\significancestatement{$significance$}
+$endif$
+
+$if(keywords)$
+\keywords{$for(keywords)$$keywords$$sep$ $$|$$ $endfor$}
+$endif$
+
+$if(abstract)$
+\begin{abstract}
+$abstract$
+\end{abstract}
+$endif$
+\providecommand{\theabstract}{}
+
+\dates{This manuscript was compiled on \today}
+
+\maketitle
+\thispagestyle{firststyle}
+\ifthenelse{\boolean{shortarticle}}{\ifthenelse{\boolean{singlecolumn}}{\abscontentformatted}{\abscontent}}{}
+
+\prosefirstpage
+
+$body$
+
+$if(bibstem)$
+%% pnas-new.cls itself selects the pnas-new bibliography style
+\bibliography{$bibstem$}
+$endif$
+
+%% A paper that ends on page 1 (a short draft): page 1 ends here, so the class's significance and
+%% affiliations box, which it adds as page 1 is finished, goes in with the text (at the very end
+%% of the document it can't, and the compile stops with "Not in outer par mode")
+\makeatletter
+\ifnum\c@page=\@ne \par\vfill\eject \ifnum\c@page=\@ne \null\vfill\eject\fi\fi
+\makeatother
+
+\end{document}

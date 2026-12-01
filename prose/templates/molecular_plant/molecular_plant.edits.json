@@ -1,0 +1,40 @@
+{
+"base_sha256": "37c1228a7cbede2f2b0827f1fc2ee826ae17ce9192b23b6b55d3675de8e349e6",
+"result_sha256": "f2f174bb20f93c4931b95eb2fec2321327b267ffc343f39032ee08d1718e038b",
+"edits": [
+[
+1,
+1,
+[
+"%% `molecular_plant.bst' (prose, 2026-11-13): Cell Press's `numbered.bst' (Cell Press LaTeX",
+"%% template version 1.10) with the references unnumbered and in alphabetical order, for",
+"%% author-year citations, and \"volume:pages\", as Molecular Plant gives them. Changes are",
+"%% marked \"prose:\".",
+"%%"
+]
+],
+[
+791,
+792,
+[
+"          \":\" * % prose: was \", \""
+]
+],
+[
+1536,
+1538,
+[
+"  % prose: alphabetical order (was the citation order, seq.num)",
+"  author.editor.sort \"    \" * year field.or.null sortify * \"    \" *",
+"  title field.or.null sort.format.title *"
+]
+],
+[
+1638,
+1640,
+[
+"  % prose: no \"\\def\\@biblabel#1{#1.}\" (numbers before the references)"
+]
+]
+]
+}

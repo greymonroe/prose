@@ -1,0 +1,88 @@
+%% prose: a cover letter (the Cover Letter template), typeset with Tectonic. The letterhead is your
+%% details (File > Your Details), the date the day's, the editor's address and the manuscript's
+%% details from the manuscript.
+\documentclass[11pt]{article}
+\usepackage[letterpaper, hmargin=1in, top=0.8in, bottom=1in]{geometry}
+\usepackage{fontspec}
+\setmainfont{texgyrepagella}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold, ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{longtable,booktabs,array}
+\usepackage{calc}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\pagestyle{empty}
+$if(ragged)$
+\raggedright
+$endif$
+
+%% Pieces pandoc's own template normally provides
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{%
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+\makeatother
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+%% (a letter's headings: the text's size, bold, a little space)
+\makeatletter
+\renewcommand\section{\@startsection{section}{1}{0pt}{1.1em}{0.35em}{\normalfont\bfseries}}
+\renewcommand\subsection{\@startsection{subsection}{2}{0pt}{1.1em}{0.35em}{\normalfont\bfseries}}
+\renewcommand\subsubsection{\@startsection{subsubsection}{3}{0pt}{1em}{0.3em}{\normalfont\itshape}}
+\makeatother
+
+%% prose: figures kept in their section (a float barrier before each heading, prose.lua)
+\usepackage{placeins}
+%% prose: no word broken with a hyphen at a line's end unless Layout > Hyphenate is on (a little
+%% more stretch between words instead, so the lines stay inside the margins). On, the title, the
+%% authors and the headings still aren't hyphenated, and \texorpdfstring keeps that out of the PDF's
+%% bookmarks (prose.lua)
+$if(hyphenate)$
+\providecommand{\texorpdfstring}[2]{#1}
+$else$
+\hyphenpenalty=10000
+\emergencystretch=3em
+$endif$
+\begin{document}
+%% The letterhead: your name in small capitals over a thin rule, the rest on the right
+\begin{minipage}[b]{0.56\textwidth}
+{\LARGE\scshape $if(letterhead.name)$$letterhead.name$$else$Your Name$endif$}$if(letterhead.position)$\\[2pt]
+{\small\color{black!68}$letterhead.position$}$endif$
+\end{minipage}\hfill
+\begin{minipage}[b]{0.42\textwidth}\raggedleft\footnotesize\color{black!72}
+$if(letterhead.department)$$letterhead.department$\\
+$endif$$if(letterhead.institution)$$letterhead.institution$\\
+$endif$$for(letterhead.address)$$it$\\
+$endfor$$if(letterhead.email)$$letterhead.email$$endif$$if(letterhead.phone)$ \textperiodcentered{} $letterhead.phone$$endif$
+\end{minipage}\par
+\vspace{3pt}{\color{black!50}\rule{\textwidth}{0.6pt}}\par
+\vspace{12pt}
+$if(date)$
+\begin{flushright}$date$\end{flushright}
+$endif$
+$if(recipient)$
+$for(recipient)$$it$$sep$\\
+$endfor$
+
+\vspace{8pt}
+$endif$
+
+$body$
+
+\vspace{8pt}
+$if(closing)$$closing$$else$Sincerely,$endif$\par
+\vspace{30pt}
+$if(letterhead.name)$$letterhead.name$$else$Your Name$endif$$if(letterhead.position)$\\
+{\small $letterhead.position$}$endif$$if(letterhead.institution)$\\
+{\small $letterhead.institution$}$endif$
+\end{document}

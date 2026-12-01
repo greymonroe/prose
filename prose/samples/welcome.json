@@ -1,0 +1,17 @@
+{
+  "settings": {"journal": "nature"},
+  "references": [
+    {"id": "darwin1859", "type": "book", "title": "On the Origin of Species",
+     "author": [{"family": "Darwin", "given": "Charles"}], "issued": {"date-parts": [[1859]]},
+     "publisher": "John Murray", "publisher-place": "London"},
+    {"id": "watson1953", "type": "article-journal",
+     "title": "Molecular structure of nucleic acids: a structure for deoxyribose nucleic acid",
+     "author": [{"family": "Watson", "given": "J. D."}, {"family": "Crick", "given": "F. H. C."}],
+     "container-title": "Nature", "volume": "171", "issue": "4356", "page": "737-738",
+     "issued": {"date-parts": [[1953]]}, "DOI": "10.1038/171737a0"}
+  ],
+  "review": {"comments": {"sample-c1": {"resolved": false, "thread": [
+    {"author": "Sam Rivera", "date": "2026-11-01T09:31:00Z", "text": "Could we give the difference as a percentage too?"},
+    {"author": "Matthew Davis", "date": "2026-11-01T10:05:00Z", "text": "Yes: 37% taller. I'll add it."}
+  ]}}}
+}

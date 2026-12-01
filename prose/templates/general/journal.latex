@@ -1,0 +1,122 @@
+%% prose: a standard LaTeX article, for documents with no journal
+\documentclass[12pt,a4paper]{article}
+\usepackage[margin=25mm]{geometry}
+$if(prose-look)$
+\usepackage{fontspec}
+$prose-look$
+$else$
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+$endif$
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb}
+\usepackage{longtable,booktabs,array}
+\usepackage{multirow}
+\usepackage{calc}
+\usepackage{etoolbox}
+\usepackage{pdflscape}
+% (a legend's number in bold with a full stop after it, "Figure 1.", as on prose's pages)
+\usepackage[labelfont=bf,labelsep=period,font=small]{caption}   % (legends at the journal's size, 0.9 of the text: prose/journals.py LEGENDS)
+$if(prose-color)$
+\usepackage{xcolor}
+$endif$
+\usepackage{authblk}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks]{hyperref}
+$if(submission)$
+\usepackage{lineno}
+\linenumbers
+\usepackage{setspace}
+\doublespacing
+$endif$
+
+%% Pieces pandoc's own template normally provides
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{%
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+\makeatother
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+
+% A corresponding author's e-mail link, kept in a command of its own that authblk copies without
+% expanding (it expands \author's text several times, which would break the link of an address
+% with an underscore)
+\makeatletter
+\newcount\prose@nmail
+\def\prosemail#1{\global\advance\prose@nmail\@ne
+  \expandafter\protected\expandafter\gdef\csname prose@mail@\the\prose@nmail\endcsname{\href{mailto:#1}{#1}}%
+  \xdef\prosemaillast{\expandafter\noexpand\csname prose@mail@\the\prose@nmail\endcsname}}
+\makeatother
+\title{$title$}
+$for(authors)$
+$if(it.corresponding)$$if(it.email)$\prosemail{$it.email$}$endif$$endif$\author[$it.affiliation$]{$it.given$ $it.family$$if(it.corresponding)$\thanks{Corresponding author$if(it.email)$. E-mail: \prosemaillast$endif$}$endif$}
+$endfor$
+$for(affiliations)$
+\affil[$it.id$]{$it.name$}
+$endfor$
+\date{}
+
+%% prose: figures kept in their section (a float barrier before each heading, prose.lua)
+\usepackage{placeins}
+%% prose: no word broken with a hyphen at a line's end unless Layout > Hyphenate is on (a little
+%% more stretch between words instead, so the lines stay inside the margins). On, the title, the
+%% authors and the headings still aren't hyphenated, and \texorpdfstring keeps that out of the PDF's
+%% bookmarks (prose.lua)
+$if(hyphenate)$
+\providecommand{\texorpdfstring}[2]{#1}
+$else$
+\hyphenpenalty=10000
+\emergencystretch=3em
+$endif$
+%% prose: a table's number as on prose's pages and in Word, with the journal's separator from
+%% prose/journals.py LEGENDS ("Table 1.", "Table 1 |" or "Table 1"), in bold, then its title
+\makeatletter
+\def\prose@sep@period{.}\def\prose@sep@bar{\space|}\def\prose@sep@none{}
+\def\prose@tsep{\csname prose@sep@$if(prose-table-sep)$$prose-table-sep$$else$period$endif$\endcsname}
+\@ifpackageloaded{caption}{%
+  \DeclareCaptionLabelSeparator{prose}{\prose@tsep\space}%
+  \DeclareCaptionLabelFormat{prose}{#1\nobreakspace#2}%
+  \captionsetup[table]{$if(supplementary)$$else$labelformat=prose,$endif$labelsep=prose,labelfont+=bf,textfont+=md}%
+  $if(supplementary)$$else$\AtBeginDocument{\renewcommand\tablename{Table}}$endif$%
+}{%
+  %% (after the class's own definitions, some of which it makes at the document's start; #1 is
+  %% \@firstofone, or \@gobble for a caption without a number)
+  \AtBeginDocument{%
+    $if(supplementary)$$else$\renewcommand\tablename{Table}$endif$%
+    \def\fnum@table{\tablename\nobreakspace\thetable}%
+    \def\LT@makecaption#1#2#3{%
+      \LT@mcol\LT@cols c{\hbox to\z@{\hss\parbox[t]\LTcapwidth{%
+        \sbox\@tempboxa{#1{\textbf{#2\prose@tsep}\space}#3}%
+        \ifdim\wd\@tempboxa>\hsize #1{\textbf{#2\prose@tsep}\space}#3%
+        \else\hbox to\hsize{\hfil\box\@tempboxa\hfil}\fi
+        \endgraf\vskip\baselineskip}%
+      \hss}}}}%
+}
+\makeatother
+
+\begin{document}
+\maketitle
+$if(abstract)$
+\begin{abstract}
+$abstract$
+\end{abstract}
+$endif$
+$if(keywords)$
+\noindent\textbf{Keywords:} $for(keywords)$$keywords$$sep$, $endfor$
+$endif$
+
+$body$
+
+$if(bibstem)$
+\bibliographystyle{unsrtnat}
+\bibliography{$bibstem$}
+$endif$
+\end{document}

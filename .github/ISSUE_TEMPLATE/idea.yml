@@ -1,0 +1,21 @@
+name: Suggest an idea
+description: Something prose should do, or do differently, or a journal it should know
+title: "Idea: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like prose to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What are you trying to write?
+      description: The paper or task behind the idea, e.g. "my journal isn't listed" or "the journal wants line numbers in the Word file".
+  - type: textarea
+    id: now
+    attributes:
+      label: How do you do it now?
+      description: With another app, by hand, or not at all yet.

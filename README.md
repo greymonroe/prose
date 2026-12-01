@@ -1,0 +1,214 @@
+<p align="center">
+  <img src="docs/images/icon.png" width="88" alt="">
+</p>
+
+<h1 align="center">prose</h1>
+
+<p align="center">
+  <b>A word processor for papers and theses that typesets as you write.</b><br>
+  Write with styles, comments and Track Changes, see your journal's typeset pages beside the text,
+  switch journals without reformatting, and export the journal's own LaTeX template, a Word file or a PDF when you submit.
+</p>
+
+<p align="center">
+  <a href="https://github.com/matthewwdavis/prose/releases/latest"><img src="https://img.shields.io/github/v/release/matthewwdavis/prose?label=version&color=2b5fc7" alt="Latest version"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2b5fc7" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-555" alt="macOS, Windows and Linux">
+</p>
+
+<p align="center">
+  <a href="https://github.com/matthewwdavis/prose/releases/latest/download/prose.zip">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/download-dark.svg">
+      <img src="docs/images/download-light.svg" width="250" alt="Download prose">
+    </picture>
+  </a>
+  &nbsp;
+  <a href="#how-to-cite">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/cite-dark.svg">
+      <img src="docs/images/cite-light.svg" width="250" alt="How to cite prose">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  Free and open source · <a href="#install">How to install</a> ·
+  <a href="docs/guide.md">User guide</a> · <a href="https://github.com/matthewwdavis/mosaic">mosaic, for figures</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme-window-dark.png">
+  <img src="docs/images/readme-window-light.png" alt="prose with a short paper open: the ribbon at the top, the text being written on the left and the journal's typeset pages beside it">
+</picture>
+
+> [!NOTE]
+> prose is an early version, made and used mostly on a Mac. On Windows and Linux it's tested
+> automatically on every change. [Feedback](#feedback) is very welcome.
+
+## What it does
+
+- **Your journal's pages as you write.** Choose a journal and its typeset pages sit beside your
+  text, in its fonts, columns, headings, legends and reference style, and stay in step as you type.
+- **Change journals without reformatting.** Moving to another journal re-sets the headings, figure
+  legends and figure references, reference style, statements and word limits in one go. Nothing
+  you wrote is lost, so a resubmission elsewhere isn't a rewrite.
+- **Everything a writer expects.** A ribbon that follows what you select, Track Changes and comments, Find and
+  Replace, styles, tables, equations, a thesaurus, and grammar and spelling checks. Paste from Word
+  and Google Docs, and copy back into Word.
+- **Citations from your library.** Search Zotero, Paperpile or a BibTeX file as you write; check
+  references against Crossref and PubMed, and find preprints that have since been published.
+- **Figures placed exactly as they are.** PDFs from R or [mosaic](https://github.com/matthewwdavis/mosaic)
+  go in as they are, cropped to their drawing, with legends lettered the journal's way.
+- **Ready to submit.** **Check for Submission** lists what the journal would send back (word
+  limits, missing statements, figures never cited); then export the journal's own LaTeX template,
+  a Word file laid out like its pages, a PDF, or a whole submission package. A UC Davis
+  dissertation template is built in too.
+
+## Install
+
+You'll need about 2 GB of free disk space (2.5 GB on Linux) and an internet connection. The installer sets up
+everything prose needs, including conda (Miniforge) if you don't have it, and changes nothing else
+on your computer. The first install takes 5–15 minutes.
+
+### With one line (easiest)
+
+Paste the line for your computer and press Return. It downloads the newest version and runs the
+installer, without the security warnings a downloaded file gets. Run it again any time to
+reinstall or update.
+
+**Mac or Linux:** in **Terminal** (on a Mac, Applications ▸ Utilities ▸ Terminal):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/matthewwdavis/prose/main/install.sh | bash
+```
+
+**Windows:** in **PowerShell** (type *PowerShell* in the Start menu):
+
+```powershell
+irm https://raw.githubusercontent.com/matthewwdavis/prose/main/install.ps1 | iex
+```
+
+### Or download and double-click
+
+**[Download prose](https://github.com/matthewwdavis/prose/releases/latest/download/prose.zip)**
+(always the newest version; one ZIP for every computer; all versions are on the
+[releases page](https://github.com/matthewwdavis/prose/releases)), then:
+
+<details>
+<summary><b>Mac</b></summary>
+
+1. Open the downloaded ZIP. You get a folder named after the version, such as `prose-0.1.0`.
+2. In that folder, double-click **`install-mac.command`**.
+   - If macOS says it can't open it (*"Apple could not verify…"*), click **Done**, open
+     **System Settings ▸ Privacy & Security**, scroll down and click **Open Anyway** next to
+     `install-mac.command`. (On macOS 14 and older: Control-click the file, choose **Open**, then
+     **Open** again.)
+   - Or open **Terminal**, type `bash ` (with a space after it), drag `install-mac.command` into
+     the window and press Return.
+3. A Terminal window shows the progress. When it finishes, prose opens. From then on it's in your
+   **Applications** folder like any other app, and `.pwf` documents open in it.
+
+</details>
+
+<details>
+<summary><b>Windows</b></summary>
+
+1. Right-click the downloaded ZIP, choose **Extract All**, and open the extracted folder (named
+   after the version, such as `prose-0.1.0`). Run the installer from there, not from inside the
+   ZIP.
+2. Double-click **`install-windows.bat`**. If Windows says it *protected your PC*, click
+   **More info**, then **Run anyway**.
+3. A window shows the progress. When it finishes, prose starts. From then on, start it from the
+   **Start menu** or the **desktop** shortcut.
+
+</details>
+
+<details>
+<summary><b>Linux</b></summary>
+
+1. Extract the downloaded ZIP and open a terminal in the extracted folder (named after the
+   version, such as `prose-0.1.0`).
+2. Run **`bash install-linux.sh`**. Nothing is installed system-wide and no password is asked for.
+3. When it finishes, prose starts. From then on it's in your applications menu, and `prose`
+   starts it from a terminal.
+
+</details>
+
+**Updates:** run the one line again, or download the newest release and run its installer; your
+settings and documents are kept.
+
+## Get started
+
+The first time prose opens it asks your name (for your comments and tracked changes) and shows a
+sample document, a short made-up paper to look around in (**Help ▸ Sample Document** brings it
+back).
+
+1. **Choose a journal.** **Layout ▸ Journal**: the pages beside your text take its style. Not
+   listed? Add one from its author guidelines in a few minutes.
+2. **Write.** Styles, tables, equations, Track Changes and comments, all on the ribbon.
+3. **Cite.** **References ▸ Insert Citation** searches your Zotero or Paperpile library, or a
+   BibTeX file.
+4. **Add figures.** Drag in the PDFs your R code or mosaic saved; legends follow the journal.
+5. **Check and export.** **Review ▸ Submission ▸ Check**, then **File ▸ Export** the journal's
+   LaTeX template, Word or PDF. Save your work with ⌘S as a `.pwf` file.
+
+Everything else is in the **[user guide](docs/guide.md)**, including
+[every keyboard shortcut](docs/guide.md#keyboard-shortcuts).
+
+## Feedback
+
+- **[Report a problem](https://github.com/matthewwdavis/prose/issues/new?template=problem.yml)**:
+  something didn't work, typeset wrongly, or was confusing.
+- **[Suggest an idea](https://github.com/matthewwdavis/prose/issues/new?template=idea.yml)**:
+  something prose should do, or do differently; a journal it should know.
+
+**Help ▸ Report a Problem** in prose saves a small report to attach: prose's version, your
+operating system, your settings and its recent log, with none of your documents. Screenshots help
+a lot.
+
+## Papers using prose
+
+None listed yet. Published a paper, preprint or thesis written in prose?
+**[Add it here](https://github.com/matthewwdavis/prose/issues/new?template=paper.yml)** and it
+will be listed in this section.
+
+## How to cite
+
+If prose helped you write your paper or thesis, please cite the version you used:
+
+> Davis, M. (2026). *prose* (Version 0.1.0) [Computer software]. https://github.com/matthewwdavis/prose
+
+<details>
+<summary>BibTeX</summary>
+
+```bibtex
+@software{Davis_prose_2026,
+  author = {Davis, Matthew},
+  title = {prose},
+  version = {0.1.0},
+  year = {2026},
+  month = {11},
+  url = {https://github.com/matthewwdavis/prose}
+}
+```
+
+</details>
+
+In prose, **Help ▸ Cite prose** copies the reference for the version you have, with BibTeX and RIS
+for a reference manager; GitHub's **Cite this repository** button (top right of this page) gives
+the same. Releases will get a DOI from Zenodo, to cite instead of the GitHub link once there is
+one.
+
+## License
+
+The code is under the [MIT License](LICENSE); the documentation and pictures are under
+[CC BY 4.0](LICENSE-docs). The libraries, fonts, citation styles and journal templates prose
+carries from others are listed with their own licenses in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## For developers
+
+Running from source, building the editor and the tests: [docs/development.md](docs/development.md).
+How it fits together: [docs/design.md](docs/design.md). Journal files:
+[docs/journal-format.md](docs/journal-format.md).

@@ -1,0 +1,270 @@
+%% prose: pandoc template following PLOS's LaTeX template (plos_latex_template.tex v3.8,
+%% April 2026). PLOS has no class file: its template is the article class with PLOS's preamble,
+%% kept below as PLOS wrote it ("no packages listed in the template may be deleted"), followed by
+%% what pandoc's output needs. See SOURCE.md.
+\documentclass[10pt,letterpaper]{article}
+\usepackage[top=0.85in,left=2.75in,footskip=0.75in]{geometry}
+
+% amsmath and amssymb packages, useful for mathematical formulas and symbols
+\usepackage{amsmath,amssymb}
+
+% Use adjustwidth environment to exceed column width (see example table in text)
+\usepackage{changepage}
+
+% textcomp package and marvosym package for additional characters
+\usepackage{textcomp,marvosym}
+
+% cite package, to clean up citations in the main text. Do not remove.
+\usepackage{cite}
+
+% Use nameref to cite supporting information files (see Supporting Information section for more info)
+\usepackage{nameref,hyperref}
+
+% line numbers
+\usepackage[right]{lineno}
+
+% ligatures disabled
+% (prose: only under pdfLaTeX, which PLOS uses; microtype can't do this under XeTeX, where
+% prose's compile check runs, and stops with an error)
+\usepackage[nopatch=eqnum]{microtype}
+\ifdefined\pdftexversion\DisableLigatures[f]{encoding = *, family = * }\fi
+
+% color can be used to apply background shading to table cells only
+\usepackage[table]{xcolor}
+
+% array package and thick rules for tables
+\usepackage{array}
+
+% create "+" rule type for thick vertical lines
+\newcolumntype{+}{!{\vrule width 2pt}}
+
+% create \thickcline for thick horizontal lines of variable length
+\newlength\savedwidth
+\newcommand\thickcline[1]{%
+  \noalign{\global\savedwidth\arrayrulewidth\global\arrayrulewidth 2pt}%
+  \cline{#1}%
+  \noalign{\vskip\arrayrulewidth}%
+  \noalign{\global\arrayrulewidth\savedwidth}%
+}
+
+% \thickhline command for thick horizontal lines that span the table
+\newcommand\thickhline{\noalign{\global\savedwidth\arrayrulewidth\global\arrayrulewidth 2pt}%
+\hline
+\noalign{\global\arrayrulewidth\savedwidth}}
+
+$if(submission)$
+% Double spacing (the template's own switch)
+\usepackage{setspace}
+\doublespacing
+$endif$
+
+% Text layout
+\raggedright
+\setlength{\parindent}{0.5cm}
+\textwidth 5.25in
+\textheight 8.75in
+
+% Bold the 'Figure #' in the caption and separate it from the title/caption with a period
+% Captions will be left justified
+\usepackage[aboveskip=1pt,labelfont=bf,labelsep=period,justification=raggedright,singlelinecheck=off]{caption}
+\renewcommand{\figurename}{Fig}
+
+% Remove brackets from numbering in List of References
+\makeatletter
+\renewcommand{\@biblabel}[1]{\quad#1.}
+\makeatother
+
+% Header and Footer with logo
+\usepackage{lastpage,fancyhdr,graphicx}
+\usepackage{epstopdf}
+\pagestyle{fancy}
+\fancyhf{}
+\rfoot{\thepage/\pageref{LastPage}}
+\renewcommand{\headrulewidth}{0pt}
+\renewcommand{\footrule}{\hrule height 2pt \vspace{2mm}}
+\fancyheadoffset[L]{2.25in}
+\fancyfootoffset[L]{2.25in}
+\lfoot{\today}
+
+%% Include all user-defined macros below (prose: what pandoc's output needs)
+
+\usepackage{longtable,booktabs}
+\usepackage{multirow}
+\usepackage{calc}
+\usepackage{etoolbox}
+\usepackage{pdflscape}
+$if(prose-color)$
+\usepackage{xcolor}
+$endif$
+
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{%
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+\makeatother
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+
+% PLOS headings are not numbered
+\setcounter{secnumdepth}{0}
+
+% Citations: pandoc writes natbib's commands; PLOS cites with the cite package, so they map
+% onto \cite. plos2025.bst is numeric with no author names, so \citet prints the number too.
+\makeatletter
+\def\prose@ifempty#1{\if\relax\detokenize{#1}\relax\expandafter\@firstoftwo\else\expandafter\@secondoftwo\fi}
+\newcommand*\citep{\@ifnextchar[\prose@citep@i\cite}
+\def\prose@citep@i[#1]{\@ifnextchar[{\prose@citep@ii{#1}}{\prose@citep@ii{}[#1]}}
+\def\prose@citep@ii#1[#2]#3{\prose@ifempty{#1}{}{#1~}\prose@ifempty{#2}{\cite{#3}}{\cite[#2]{#3}}}
+\newcommand*\citealp{\@ifnextchar[\prose@citealp@i\citen}
+\def\prose@citealp@i[#1]{\@ifnextchar[{\prose@citealp@ii{#1}}{\prose@citealp@ii{}[#1]}}
+\def\prose@citealp@ii#1[#2]#3{\prose@ifempty{#1}{}{#1~}\citen{#3}\prose@ifempty{#2}{}{, #2}}
+\let\citet\citep
+\let\citeyearpar\citep
+\let\citealt\citealp
+\let\citeyear\citealp
+\newcommand*\citeauthor[1]{}
+\newcommand\citetext[1]{\citeleft#1\citeright}
+
+% Corresponding authors' e-mail addresses under the affiliations, as the template gives them:
+% "* correspondingauthor@institute.edu" (PLOS: "Include an email address for each corresponding
+% author listed on the title page"). Several share the asterisk, so each e-mail is followed by
+% its author's name, "* a@x.edu (Ana Lopez); s@x.edu (Sam Kerr)"; an author without an e-mail
+% in Document Info is named, and one alone without it gives "* Corresponding author", as before
+\newcount\prose@ncorres
+\let\prose@corres\@empty
+\def\prosecorres#1#2{\global\advance\prose@ncorres\@ne
+  \ifx\prose@corres\@empty\else\gappto\prose@corres{; }\fi
+  \prose@ifempty{#1}{\gappto\prose@corres{#2}}{\gappto\prose@corres{#1 (#2)}}%
+  \ifnum\prose@ncorres=\@ne\prose@ifempty{#1}{\gdef\prose@onecorres{Corresponding author}}{\gdef\prose@onecorres{#1}}\fi}
+\def\prosecorresponding{\ifcase\prose@ncorres\or * \prose@onecorres\else * \prose@corres\fi}
+
+% Figures: "DO NOT INCLUDE GRAPHICS IN YOUR MANUSCRIPT" (PLOS uploads them separately; the
+% package keeps them in figures/). Only the caption stays, placed where the figure is cited.
+\def\prose@nomakebox{\@ifnextchar[\prose@nomakebox@i\@gobble}
+\def\prose@nomakebox@i[#1]{\@ifnextchar[\prose@nomakebox@ii\@gobble}
+\def\prose@nomakebox@ii[#1]#2{}
+\newcommand*\prose@nographic[2][]{}
+\AtBeginEnvironment{figure}{\let\makebox\prose@nomakebox\let\includegraphics\prose@nographic}
+\let\prose@figure\figure
+\def\figure{\@ifnextchar[\prose@figure@i{\prose@figure[!ht]}}
+\def\prose@figure@i[#1]{\prose@figure[!ht]}
+\makeatother
+
+$if(supplementary)$
+% Supporting information: S1 Fig, S1 Table
+\DeclareCaptionLabelFormat{plossi}{S#2 #1}
+\captionsetup[figure]{labelformat=plossi}
+\captionsetup[table]{labelformat=plossi}
+$endif$
+
+%% END MACROS SECTION
+
+
+%% prose: figures kept in their section (a float barrier before each heading, prose.lua)
+\usepackage{placeins}
+%% prose: no word broken with a hyphen at a line's end unless Layout > Hyphenate is on (a little
+%% more stretch between words instead, so the lines stay inside the margins). On, the title, the
+%% authors and the headings still aren't hyphenated, and \texorpdfstring keeps that out of the PDF's
+%% bookmarks (prose.lua)
+$if(hyphenate)$
+\providecommand{\texorpdfstring}[2]{#1}
+$else$
+\hyphenpenalty=10000
+\emergencystretch=3em
+$endif$
+%% prose: a table's number as on prose's pages and in Word, with the journal's separator from
+%% prose/journals.py LEGENDS ("Table 1.", "Table 1 |" or "Table 1"), in bold, then its title
+\makeatletter
+\def\prose@sep@period{.}\def\prose@sep@bar{\space|}\def\prose@sep@none{}
+\def\prose@tsep{\csname prose@sep@$if(prose-table-sep)$$prose-table-sep$$else$period$endif$\endcsname}
+\@ifpackageloaded{caption}{%
+  \DeclareCaptionLabelSeparator{prose}{\prose@tsep\space}%
+  \DeclareCaptionLabelFormat{prose}{#1\nobreakspace#2}%
+  \captionsetup[table]{$if(supplementary)$$else$labelformat=prose,$endif$labelsep=prose,labelfont+=bf,textfont+=md}%
+  $if(supplementary)$$else$\AtBeginDocument{\renewcommand\tablename{Table}}$endif$%
+}{%
+  %% (after the class's own definitions, some of which it makes at the document's start; #1 is
+  %% \@firstofone, or \@gobble for a caption without a number)
+  \AtBeginDocument{%
+    $if(supplementary)$$else$\renewcommand\tablename{Table}$endif$%
+    \def\fnum@table{\tablename\nobreakspace\thetable}%
+    \def\LT@makecaption#1#2#3{%
+      \LT@mcol\LT@cols c{\hbox to\z@{\hss\parbox[t]\LTcapwidth{%
+        \sbox\@tempboxa{#1{\textbf{#2\prose@tsep}\space}#3}%
+        \ifdim\wd\@tempboxa>\hsize #1{\textbf{#2\prose@tsep}\space}#3%
+        \else\hbox to\hsize{\hfil\box\@tempboxa\hfil}\fi
+        \endgraf\vskip\baselineskip}%
+      \hss}}}}%
+}
+\makeatother
+
+\begin{document}
+\vspace*{0.2in}
+
+% Title must be 250 characters or less.
+\begin{flushleft}
+{\Large
+\textbf{$title$}
+}
+\newline
+% Insert author names, affiliations and corresponding author email (do not include titles, positions, or degrees).
+$if(authors)$
+\\
+$for(authors)$
+$it.given$ $it.family$\textsuperscript{$it.affiliation$$if(it.corresponding)$*$endif$}$sep$,
+$endfor$
+\\
+$endif$
+\bigskip
+$for(affiliations)$
+\textbf{$it.id$} $it.name$
+\\
+$endfor$
+\bigskip
+
+$for(authors)$
+$if(it.corresponding)$
+\prosecorres{$if(it.email)$\href{mailto:$it.email$}{$it.email$}$endif$}{$it.given$ $it.family$}
+$endif$
+$endfor$
+\prosecorresponding
+
+\end{flushleft}
+$if(keywords)$
+% Keywords go in PLOS's submission form, not the manuscript; kept here unprinted
+\newcommand{\prosekeywords}{$for(keywords)$$keywords$$sep$, $endfor$}
+$endif$
+$if(abstract)$
+% Please keep the abstract below 300 words
+\section*{Abstract}
+$abstract$
+$endif$
+
+$if(author-summary)$
+% Please keep the Author Summary between 150 and 200 words. Use first person.
+\section*{Author summary}
+$author-summary$
+$endif$
+
+\clearpage
+\newgeometry{top=0.85in,left=1in,right=1in,footskip=0.75in}
+\linenumbers
+
+$body$
+
+\nolinenumbers
+
+$if(bibstem)$
+% Please compile your BiBTeX database using the "plos2025.bst" BibTeX style.
+\bibliographystyle{plos2025}
+\bibliography{$bibstem$}
+$endif$
+
+\end{document}

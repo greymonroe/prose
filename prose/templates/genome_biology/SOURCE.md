@@ -1,0 +1,58 @@
+# Genome Biology (BMC): LaTeX template source
+
+## Which template
+
+Genome Biology is a BMC journal. BMC's journal pages have moved to Springer Nature Link, and the
+journal's submission guidelines now say:
+
+> You are encouraged to use the Springer Nature LaTeX template when preparing a submission.
+> A PDF of your manuscript files will be compiled during submission using pdfLaTeX and TexLive 2021.
+
+- Submission guidelines: https://link.springer.com/journal/13059/submission-guidelines
+  (formerly genomebiology.biomedcentral.com/submission-guidelines, which now redirects there)
+- The link they give for the template: https://www.springernature.com/gp/authors/campaigns/latex-author-support
+  (the page says the template covers "Springer, Nature Portfolio, and BMC" journals)
+
+BMC's older template (`bmcart.cls`, `bmc_article.tex`) is no longer offered by the guidelines;
+copies of it survive only on third-party sites, so it is not used here.
+
+The reference style comes from the Research article page,
+https://link.springer.com/journal/13059/submission-guidelines/research: "Examples of the Vancouver
+reference style are shown below", for example "Smith JJ. The world of science. Am J Sci.
+1999;36:234-5." That is the template's Vancouver numbered style, `sn-vancouver-num`.
+
+The same guidelines ask manuscripts to "Use double-line spacing" and "Include line and page
+numbering": prose's submission option turns on the class's `referee` (double spacing) and
+`lineno` (line numbers) options; sn-jnl numbers the pages in both modes.
+
+## Download
+
+- Springer Nature LaTeX template, journal article, "December 2024 version" (the package's own
+  header: Version 3.1 December 2024)
+- https://cms-resources.apps.public.k8s.springernature.io/springer-cms/rest/v1/content/18782940/data/v12
+  (linked from https://www.springernature.com/gp/authors/campaigns/latex-author-support/see-where-our-services-will-take-you/18782940)
+- Downloaded 2026-11-13; zip SHA-256 `812e76dcaa9c28dc1bff1fb6065d51729b67d4ea140552a05088317414a3ecae`
+
+## Files copied
+
+| File | From the zip | Version | SHA-256 |
+|---|---|---|---|
+| `sn-jnl.cls` | `sn-article-template/sn-jnl.cls` (identical to `templates/nature/sn-jnl.cls`) | Dec 2024 package | `36d0c3273a59d48dc6a9c7b080dfa1ec50dc10229d8751568d1f2e490ffa5ecc` |
+| `sn-vancouver-num.bst` | `sn-article-template/bst/sn-vancouver-num.bst` | 2024/07/19 v1.1 | `7fa6df12ec8e8945c86958a50fb703d181522745adcf72bf95a86f3633540e8a` |
+
+Both files are unchanged.
+
+## Licence
+
+- `sn-jnl.cls`: LaTeX Project Public License 1.3c (its header; generated with docstrip).
+- `sn-vancouver-num.bst`: LaTeX Project Public License 1.3 or later (its header).
+- The Springer Nature download page states no other licence terms.
+
+## prose's own file
+
+`journal.latex` is prose's pandoc template (modelled on `templates/nature/journal.latex`):
+`\documentclass[pdflatex,sn-vancouver-num]{sn-jnl}`, plus `referee,lineno` for submission.
+The `sn-vancouver-num` class option loads natbib (`numbers,sort&compress`, square brackets) and
+sets `\bibliographystyle{sn-vancouver-num}` itself, so the template only writes
+`\bibliography{...}`; a second `\bibliographystyle` would stop BibTeX. sn-jnl also loads hyperref
+and geometry. No fontspec; nothing needed adapting for Tectonic (XeTeX).

@@ -1,0 +1,82 @@
+/* Liquid Glass (View ▸ Glass; editor/src/glass.js, _labapp/glass.py). The ribbon, the side panes,
+   the status bar and the divider show what's behind the window through the Mac's own glass; the
+   page, the desk round it and the typeset pages stay solid. Pop-ups, menus and dialogs are frosted
+   over whatever is under them. glass.js sets on <html>:
+     data-glass           off | subtle | standard | clear (Off too when the system reduces transparency)
+     data-glass-material  glass (macOS 26+) | vibrancy (older macOS) | css (Windows, Linux: imitated)
+     data-glass-contrast  "more" with the system's Increase Contrast
+   The amounts below are how much of prose's own colour is painted over the glass. They keep text
+   readable over anything behind the window (tests/test_glass.py holds them to 4.5:1 against the
+   worst the glass shows: _labapp/glass.py WORST). */
+
+:root { --glass-a: 100%; --glass-pop-a: 100%; --glass-shade: 100%; }
+:root[data-glass="subtle"] { --glass-a: 85%; --glass-pop-a: 92%; }
+:root[data-glass="standard"] { --glass-a: 60%; --glass-pop-a: 88%; }
+:root[data-glass="clear"] { --glass-a: 35%; --glass-pop-a: 84%; }
+:root[data-theme="dark"][data-glass="subtle"] { --glass-a: 88%; --glass-pop-a: 92%; }
+:root[data-theme="dark"][data-glass="standard"] { --glass-a: 72%; --glass-pop-a: 88%; }
+:root[data-theme="dark"][data-glass="clear"] { --glass-a: 58%; --glass-pop-a: 84%; }
+/* (Dark: the chrome's colours a shade darker on glass, as the Mac's dark glass is) */
+:root[data-theme="dark"] { --glass-shade: 70%; }
+/* (Increase Contrast: nearly solid) */
+:root[data-glass-contrast="more"]:not([data-glass="off"]) { --glass-a: 94%; --glass-pop-a: 96%; }
+@media (prefers-contrast: more) { :root[data-glass]:not([data-glass="off"]) { --glass-a: 94%; --glass-pop-a: 96%; } }
+
+/* The theme's own solid colours, taken at the root, for the see-through ones below */
+:root[data-glass]:not([data-glass="off"]) {
+  --glass-chrome: color-mix(in srgb, var(--chrome) var(--glass-shade), #000); --glass-chrome-2: color-mix(in srgb, var(--chrome-2) var(--glass-shade), #000);
+  --glass-surface: color-mix(in srgb, var(--surface) var(--glass-shade), #000); --glass-surface-2: color-mix(in srgb, var(--surface-2) var(--glass-shade), #000);
+  --glass-menu: var(--menu); --glass-pop: var(--surface); --glass-pop-chrome: var(--chrome);
+  --glass-ink: var(--ink); --glass-ink-2: var(--ink-2); --glass-ink-3: var(--ink-3);
+}
+
+/* The window's own background: nothing (the glass behind it), or on Windows and Linux a soft wash
+   of the accent for the frosting to show */
+:root[data-glass]:not([data-glass="off"]):not([data-glass-material="css"]), :root[data-glass]:not([data-glass="off"]):not([data-glass-material="css"]) body { background: transparent; }
+:root[data-glass]:not([data-glass="off"])[data-glass-material="css"] body {
+  background: radial-gradient(ellipse at 12% 0%, var(--accent-veil), transparent 55%),
+              radial-gradient(ellipse at 90% 100%, var(--accent-faint), transparent 60%), var(--desk); }
+
+/* Solid: the desk round the pages (the page itself and the typeset pages are solid already) */
+:root[data-glass]:not([data-glass="off"]) #scroller { background: var(--desk); }
+:root[data-glass]:not([data-glass="off"]) body.layout-beside #scroller { background: var(--page); }
+
+/* The chrome: prose's colours made see-through, and its grey text a little darker (lighter in Dark)
+   so it reads over the glass */
+:root[data-glass]:not([data-glass="off"]) :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar, #pages-divider) {
+  --chrome: color-mix(in srgb, var(--glass-chrome) var(--glass-a), transparent);
+  --chrome-2: color-mix(in srgb, var(--glass-chrome-2) var(--glass-a), transparent);
+  --surface: color-mix(in srgb, var(--glass-surface) var(--glass-a), transparent);
+  --surface-2: color-mix(in srgb, var(--glass-surface-2) var(--glass-a), transparent);
+  --ink-2: color-mix(in srgb, var(--glass-ink-2) 45%, var(--glass-ink));
+  --ink-3: color-mix(in srgb, var(--glass-ink-3) 35%, var(--glass-ink));
+}
+/* (a pane's heading stays put over its list as it scrolls: what passes under it is blurred) */
+:root[data-glass]:not([data-glass="off"]) :is(#thesaurus .th-head, #check .ck-head, #refpane header, #grammar header) {
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+
+/* Windows and Linux: frosted, a sheen on top and a fine light edge, as glass catches the light */
+:root[data-glass]:not([data-glass="off"])[data-glass-material="css"] :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar) {
+  /* (no blur on these: nothing moves behind them, and a blur would hold what's fixed inside them,
+     a menu or palette, to them instead of the window) */
+  background-image: linear-gradient(rgba(255, 255, 255, .16), rgba(255, 255, 255, 0) 60%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .28); }
+
+/* Pop-ups, menus and dialogs: frosted over what's under them, on every system */
+:root[data-glass]:not([data-glass="off"]) :is(.context-menu, .minibar, .color-palette, .mb-styles, .cite-peek, .author-note) {
+  --ink-2: color-mix(in srgb, var(--glass-ink-2) 45%, var(--glass-ink));
+  --ink-3: color-mix(in srgb, var(--glass-ink-3) 35%, var(--glass-ink));
+  -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5); }
+:root[data-glass]:not([data-glass="off"]) .context-menu { background: color-mix(in srgb, var(--glass-menu) var(--glass-pop-a), transparent); }
+:root[data-glass]:not([data-glass="off"]) :is(.minibar, .color-palette, .mb-styles, .cite-peek) { background: color-mix(in srgb, var(--glass-pop) var(--glass-pop-a), transparent); }
+:root[data-glass]:not([data-glass="off"]) .author-note { background: color-mix(in srgb, var(--glass-pop-chrome) var(--glass-pop-a), transparent); }
+/* A dialog: see-through over the document, which is blurred behind it (on the dimming behind the
+   dialog, not the dialog itself: a blur on the dialog would hold what's fixed inside it, the
+   equation's on-screen keyboard, to the dialog instead of the window). Moved aside, the document
+   isn't dimmed, so it isn't blurred either */
+:root[data-glass]:not([data-glass="off"]) dialog.prose-dialog {
+  --ink-2: color-mix(in srgb, var(--glass-ink-2) 45%, var(--glass-ink));
+  --ink-3: color-mix(in srgb, var(--glass-ink-3) 35%, var(--glass-ink));
+  background: color-mix(in srgb, var(--glass-pop) var(--glass-pop-a), transparent); color: var(--ink); }
+:root[data-glass]:not([data-glass="off"]) dialog.prose-dialog:not(.dialog-moved)::backdrop {
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }

@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+# prose, installed into its conda environment by the installers (install-mac.command,
+# install-windows.bat, install-linux.sh: `pip install .`); the programs it runs (pandoc, Tectonic)
+# come from conda (environment.yml), not from here.
+[project]
+name = "prose"
+dynamic = ["version"]   # prose/__init__.py
+description = "A word processor for papers and theses that shows the journal's own typeset pages as you write"
+license = "MIT"   # the code; the documentation is CC BY 4.0 (LICENSE-docs)
+license-files = ["LICENSE", "LICENSE-docs", "THIRD_PARTY_NOTICES.md"]
+requires-python = ">=3.11"
+dependencies = [
+    "pywebview>=6,<7",     # (the bounds follow environment.yml)
+    "typst>=0.15,<0.16",
+    "pypdfium2>=5,<6",
+    "pikepdf>=10,<11",
+    "pillow>=11",
+]
+
+[project.scripts]
+prose = "prose.__main__:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "prose.__version__"}
+
+[tool.setuptools.packages.find]
+include = ["prose*"]
+
+[tool.setuptools.package-data]
+prose = ["_labapp/*.json", "_labapp/*.json.gz", "_labapp/builtin_journals/*.json", "_labapp/web/*", "_labapp/mac/launcher", "_labapp/mac/launcher.c", "ui/**/*", "data/*", "templates/**/*", "samples/*", "filters/*", "*.json"]
+
+[tool.setuptools.exclude-package-data]
+prose = ["**/claude-commands.log", "**/.DS_Store", "ui/js/editor-selftest.js"]
+
+# A bare `pytest` runs prose's own tests only, not the journal library's (journals-library/tests)
+[tool.pytest.ini_options]
+testpaths = ["tests"]

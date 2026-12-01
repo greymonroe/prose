@@ -1,0 +1,206 @@
+# prose's tests on Windows and Linux (macOS is tested on Matthew's Mac; never macOS runners here,
+# whose minutes cost ten times as much): the Python tests, the editor's tests, and prose opened in
+# its real window for the editor's self-test (on Linux Qt, as install-linux.sh installs it, on
+# Xvfb's screen; on Windows Microsoft Edge WebView2, on the runner's own screen; nobody sees either).
+# The window is shown rather than hidden: a hidden page's timers are held back, one a second, then
+# one a minute, and a hidden Qt window lays some things out as if it had no size.
+#
+# It runs for every push to main and every pull request, and when started by hand: the Actions
+# tab's "Run workflow", or `gh workflow run tests.yml --ref <branch>` (add `-f systems=linux` for
+# one system; the other inputs below run only part of it, for a quick check of a fix). Each part
+# runs even when one before it failed, so one run shows every failure.
+name: tests
+
+on:
+  workflow_dispatch:
+    inputs:
+      systems:
+        description: Which systems to test on
+        type: choice
+        options: [both, linux, windows]
+        default: both
+      pytest:
+        description: "pytest's arguments (empty: all the Python tests; skip: none)"
+        type: string
+        default: ""
+      editor:
+        description: The editor's tests (node --test)
+        type: boolean
+        default: true
+      selftest:
+        description: The self-test in prose's window
+        type: boolean
+        default: true
+      selftest_only:
+        description: "Only the self-test's checks with these words in their names (PROSE_SELFTEST_ONLY; empty: all)"
+        type: string
+        default: ""
+  push:
+    branches: [main]
+  pull_request:
+
+# (a newer run of the same branch, for the same systems, stops the one still going: its minutes
+# would be wasted)
+concurrency:
+  group: tests-${{ github.ref }}-${{ inputs.systems || 'both' }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.systems == 'linux' && '["ubuntu-latest"]' || inputs.systems == 'windows' && '["windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash -el {0}
+    env:
+      PYTHONUNBUFFERED: "1"
+      # (the log is UTF-8: Python's own output in it too, on Windows; files are still read and written
+      # in Windows' own code page unless prose says otherwise, as on a collaborator's PC)
+      PYTHONIOENCODING: utf-8
+    steps:
+      # (Windows: the files as they are in the repository and in a release's ZIP, LF, not turned into
+      # CRLF by the runner's git, so the journal snapshot's hashes are the Mac's; the tests and the
+      # editor's build read CRLF as LF too, for a clone made with Git for Windows' defaults)
+      - name: Check out without turning line ends into CRLF
+        if: runner.os == 'Windows'
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          miniforge-version: latest
+          activate-environment: prose
+          conda-remove-defaults: "true"
+
+      # The environment from environment.yml (with Qt on Linux), kept between runs until either
+      # changes (saved as soon as it's made, so a run whose tests fail still keeps it)
+      - name: Restore the conda environment
+        id: env-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CONDA }}/envs/prose
+          key: prose-env-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('environment.yml') }}-qt6-v1
+      - name: Make the conda environment (environment.yml)
+        if: steps.env-cache.outputs.cache-hit != 'true'
+        run: conda env update -n prose -f environment.yml
+      - name: The window's Qt (Linux; as install-linux.sh puts it in prose's environment)
+        if: runner.os == 'Linux' && steps.env-cache.outputs.cache-hit != 'true'
+        run: conda install -y -q -n prose -c conda-forge "pyside6>=6.6,<7" qt6-webengine "qtpy>=2.4"
+      - name: Keep the conda environment for the next run
+        if: steps.env-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CONDA }}/envs/prose
+          key: ${{ steps.env-cache.outputs.cache-primary-key }}
+      - name: What's installed
+        run: |
+          python --version
+          node --version
+          pandoc --version | head -1
+          tectonic --version
+          python -c "import webview, typst, pypdfium2, pikepdf, PIL; print('pywebview', webview.__version__ if hasattr(webview, '__version__') else '?', '| typst', getattr(typst, '__version__', '?'))"
+
+      # (the Python tests run the editor's code with Node too: editor/tools)
+      - name: The editor's packages
+        run: |
+          cd editor
+          npm ci --no-audit --no-fund
+
+      - name: Python tests
+        if: ${{ !cancelled() && inputs.pytest != 'skip' }}
+        env:
+          PYTEST_ARGS: ${{ inputs.pytest }}
+        run: python -m pytest -q -rfEs --durations=15 $PYTEST_ARGS
+
+      - name: Editor tests
+        if: ${{ !cancelled() && inputs.editor != false }}
+        run: node --test editor/tests
+
+      # The self-test runs inside the real window: the editor built with it (editor-selftest.js)
+      - name: Build the editor with its self-test
+        if: ${{ !cancelled() && inputs.selftest != false }}
+        run: |
+          cd editor
+          node build.mjs
+
+      - name: Self-test in prose's window (Linux, Qt on Xvfb's screen)
+        if: ${{ !cancelled() && inputs.selftest != false && runner.os == 'Linux' }}
+        timeout-minutes: 30
+        env:
+          PROSE_SELFTEST_ONLY: ${{ inputs.selftest_only }}
+          PROSE_SMOKE_SHOW: "1"
+          QTWEBENGINE_CHROMIUM_FLAGS: --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows
+        run: |
+          export PROSE_SMOKE=1 PROSE_SMOKE_LIMIT=1500 PROSE_SMOKE_PROGRESS=1
+          export PROSE_HOME="$RUNNER_TEMP/prose-home" PROSE_CACHE="$RUNNER_TEMP/prose-cache"
+          timeout 1700 xvfb-run -a -s "-screen 0 1920x1200x24" python -m prose 2>&1 | tee selftest.txt
+          python tools/ci_selftest.py selftest.txt
+
+      # (the runner's screen is 1024 x 768, which would make prose's 1480 x 940 window a narrow one)
+      - name: A screen large enough for prose's window (Windows)
+        if: ${{ !cancelled() && inputs.selftest != false && runner.os == 'Windows' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Screen {
+            [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]
+            public struct DEVMODE {
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+              public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+              public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+              public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+              [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+              public short dmLogPixels;
+              public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+              public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+            }
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] static extern bool EnumDisplaySettings(string device, int mode, ref DEVMODE dm);
+            [DllImport("user32.dll", CharSet = CharSet.Ansi)] static extern int ChangeDisplaySettings(ref DEVMODE dm, int flags);
+            public static string Set(int w, int h) {
+              DEVMODE dm = new DEVMODE();
+              dm.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              EnumDisplaySettings(null, -1, ref dm);   // (the current mode)
+              dm.dmPelsWidth = w; dm.dmPelsHeight = h; dm.dmFields = 0x80000 | 0x100000;
+              int got = ChangeDisplaySettings(ref dm, 0);
+              DEVMODE now = new DEVMODE();
+              now.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+              EnumDisplaySettings(null, -1, ref now);
+              return w + " x " + h + ": " + got + ", now " + now.dmPelsWidth + " x " + now.dmPelsHeight;
+            }
+          }
+          '@
+          foreach ($size in @(@(1920, 1200), @(1920, 1080), @(1680, 1050), @(1600, 1200))) {
+            $said = [Screen]::Set($size[0], $size[1])
+            Write-Output $said
+            if ($said -match ': 0, now') { break }
+          }
+
+      - name: Self-test in prose's window (Windows, WebView2)
+        if: ${{ !cancelled() && inputs.selftest != false && runner.os == 'Windows' }}
+        timeout-minutes: 30
+        env:
+          PROSE_SELFTEST_ONLY: ${{ inputs.selftest_only }}
+          PROSE_SMOKE_SHOW: "1"
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: --disable-background-timer-throttling --disable-renderer-backgrounding --disable-backgrounding-occluded-windows
+        run: |
+          export PROSE_SMOKE=1 PROSE_SMOKE_LIMIT=1500 PROSE_SMOKE_PROGRESS=1
+          export PROSE_HOME="$RUNNER_TEMP/prose-home" PROSE_CACHE="$RUNNER_TEMP/prose-cache"
+          python -m prose 2>&1 | tee selftest.txt   # (no `timeout`: on Windows that may be cmd's pause; the step's limit stops it)
+          python tools/ci_selftest.py selftest.txt
+
+      - name: Keep the self-test's output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-${{ runner.os }}
+          path: selftest.txt
+          if-no-files-found: ignore
+          retention-days: 14

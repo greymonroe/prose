@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- What the page may load: its own files only (no scripts written into the page or from elsewhere);
+     'unsafe-eval' for the window's own calls into it (pywebview's evaluate_js), wasm for Harper,
+     blob: and data: for pasted pictures and Harper's worker -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob: data:; worker-src 'self' blob: data:; media-src 'self' data: blob:; frame-src 'self' blob: data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>prose</title>
+<link rel="stylesheet" href="mathlive/mathlive-fonts.css">
+<link rel="stylesheet" href="mathlive/mathlive-static.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="../labapp/tips.css">
+<link rel="stylesheet" href="../labapp/zoombox.css">
+<link rel="stylesheet" href="css/glass.css">
+</head>
+<body>
+<div id="app">
+  <header id="ribbon"></header>
+  <main id="main">
+    <aside id="nav" aria-label="Navigation"></aside>
+    <div id="scroller">
+      <div id="page-holder">
+        <div id="page"><div id="editor"></div><div id="comments" aria-label="Comments"></div></div>
+      </div>
+    </div>
+    <aside id="thesaurus" aria-label="Thesaurus"></aside>
+    <aside id="check" aria-label="Check for Submission"></aside>
+    <aside id="refpane" aria-label="References"></aside>
+    <aside id="grammar" aria-label="Grammar"></aside>
+    <aside id="abbrevpane" aria-label="Abbreviations"></aside>
+    <aside id="preview" aria-label="Typeset pages"></aside>
+  </main>
+  <footer id="status"></footer>
+</div>
+<script src="js/editor.js"></script>
+</body>
+</html>

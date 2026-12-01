@@ -1,0 +1,178 @@
+%% prose: pandoc template following the Cell Press LaTeX template (version 1.10, May 2025; Cell
+%% Press has no class of its own): article class, Helvetica, authblk, numbered superscript
+%% citations with natbib and Cell Press's numbered.bst
+\documentclass[12pt,letterpaper]{article}
+\usepackage[a4paper, total={7in, 10in}]{geometry}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{graphicx}
+% Not in the template: T1 lets XeTeX (prose's check PDF) set Helvetica too; pdfLaTeX does either way
+\usepackage[T1]{fontenc}
+\usepackage{helvet}
+\usepackage{authblk}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[super,comma,sort&compress]{natbib}
+$if(submission)$
+\usepackage[right]{lineno}
+\linenumbers
+\usepackage{setspace}
+\doublespacing
+$endif$
+
+% The template's title block, keeping figures from floating above it as article's own \maketitle
+% does (\@topnum)
+\makeatletter
+\renewcommand{\maketitle}{\bgroup\setlength{\parindent}{0pt}
+\begin{flushleft}
+  \textbf{\@title}
+
+  \@author
+\end{flushleft}\egroup\global\@topnum\z@}
+\makeatother
+
+%% What pandoc's output needs beyond the Cell Press template
+\usepackage{longtable,booktabs,array}
+\usepackage{multirow}
+\usepackage{calc}
+\usepackage{etoolbox}
+\usepackage{pdflscape}
+$if(prose-color)$
+\usepackage{xcolor}
+$endif$
+$if(strikeout)$
+\usepackage{soul}
+$endif$
+$if(highlighting-macros)$
+$highlighting-macros$
+$endif$
+% Unnumbered headings, as in the template ("we do not number sections or subsections")
+\setcounter{secnumdepth}{0}
+% Figure and table titles as Cell gives them: "Figure 1." in bold
+\usepackage[labelfont=bf,labelsep=period,font=small]{caption}   % (legends at the journal's size, 0.9 of the text: prose/journals.py LEGENDS)
+
+%% Pieces pandoc's own template normally provides
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{%
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+\makeatother
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+
+$if(supplementary)$
+\renewcommand{\thefigure}{S\arabic{figure}}
+\renewcommand{\thetable}{S\arabic{table}}
+$endif$
+
+\title{$title$}
+\date{}
+
+%% Authors: affiliation numbers as typed ("1, 2") without the spaces; corresponding authors
+%% marked as the Cell Press template marks them, the first *, the second **, and so on, each
+%% with a Correspondence line of its own after the affiliations giving their e-mail address
+%% (\affil[*]{Correspondence: ...}, "one email address per corresponding author"; the name
+%% when Document Info has no e-mail). Each e-mail's link is kept in a command of its own that
+%% authblk's \affil copies without expanding, so an address with an underscore keeps its link
+\makeatletter
+\def\proseauthor#1#2{\edef\prose@affs{\zap@space#1 \@empty}\expandafter\prose@author\expandafter{\prose@affs}{#2}}
+\def\prose@author#1#2{\author[#1]{#2}}
+\let\prosestars\@empty
+\let\prose@corres\@empty
+\def\prosestar{\xdef\prosestars{\prosestars*}}
+\def\prosecorres#1{\xdef\prose@corres{\unexpanded\expandafter{\prose@corres}\noexpand\affil[\prosestars]{Correspondence: \unexpanded{#1}}}}
+\newcount\prose@nmail
+\def\prosecorresmail#1{\global\advance\prose@nmail\@ne
+  \expandafter\protected\expandafter\gdef\csname prose@mail@\the\prose@nmail\endcsname{\href{mailto:#1}{#1}}%
+  \expandafter\prosecorres\expandafter{\csname prose@mail@\the\prose@nmail\endcsname}}
+\makeatother
+$for(authors)$
+$if(it.corresponding)$
+\prosestar
+$endif$
+\proseauthor{$if(it.affiliation)$$it.affiliation$$if(it.corresponding)$,\prosestars$endif$$else$$if(it.corresponding)$\prosestars$endif$$endif$}{$it.given$ $it.family$}
+$if(it.corresponding)$
+$if(it.email)$\prosecorresmail{$it.email$}$else$\prosecorres{$it.given$ $it.family$}$endif$
+$endif$
+$endfor$
+$if(authors)$
+$else$
+\author{}
+$endif$
+
+$for(affiliations)$
+\affil[$it.id$]{$it.name$}
+$endfor$
+\makeatletter
+\prose@corres
+\makeatother
+
+%% prose: figures kept in their section (a float barrier before each heading, prose.lua)
+\usepackage{placeins}
+%% prose: no word broken with a hyphen at a line's end unless Layout > Hyphenate is on (a little
+%% more stretch between words instead, so the lines stay inside the margins). On, the title, the
+%% authors and the headings still aren't hyphenated, and \texorpdfstring keeps that out of the PDF's
+%% bookmarks (prose.lua)
+$if(hyphenate)$
+\providecommand{\texorpdfstring}[2]{#1}
+$else$
+\hyphenpenalty=10000
+\emergencystretch=3em
+$endif$
+%% prose: a table's number as on prose's pages and in Word, with the journal's separator from
+%% prose/journals.py LEGENDS ("Table 1.", "Table 1 |" or "Table 1"), in bold, then its title
+\makeatletter
+\def\prose@sep@period{.}\def\prose@sep@bar{\space|}\def\prose@sep@none{}
+\def\prose@tsep{\csname prose@sep@$if(prose-table-sep)$$prose-table-sep$$else$period$endif$\endcsname}
+\@ifpackageloaded{caption}{%
+  \DeclareCaptionLabelSeparator{prose}{\prose@tsep\space}%
+  \DeclareCaptionLabelFormat{prose}{#1\nobreakspace#2}%
+  \captionsetup[table]{$if(supplementary)$$else$labelformat=prose,$endif$labelsep=prose,labelfont+=bf,textfont+=md}%
+  $if(supplementary)$$else$\AtBeginDocument{\renewcommand\tablename{Table}}$endif$%
+}{%
+  %% (after the class's own definitions, some of which it makes at the document's start; #1 is
+  %% \@firstofone, or \@gobble for a caption without a number)
+  \AtBeginDocument{%
+    $if(supplementary)$$else$\renewcommand\tablename{Table}$endif$%
+    \def\fnum@table{\tablename\nobreakspace\thetable}%
+    \def\LT@makecaption#1#2#3{%
+      \LT@mcol\LT@cols c{\hbox to\z@{\hss\parbox[t]\LTcapwidth{%
+        \sbox\@tempboxa{#1{\textbf{#2\prose@tsep}\space}#3}%
+        \ifdim\wd\@tempboxa>\hsize #1{\textbf{#2\prose@tsep}\space}#3%
+        \else\hbox to\hsize{\hfil\box\@tempboxa\hfil}\fi
+        \endgraf\vskip\baselineskip}%
+      \hss}}}}%
+}
+\makeatother
+
+\begin{document}
+
+\maketitle
+
+$if(abstract)$
+\section*{SUMMARY}
+
+$abstract$
+$endif$
+
+$if(keywords)$
+\section*{KEYWORDS}
+
+$for(keywords)$$keywords$$sep$, $endfor$
+$endif$
+
+$body$
+
+$if(bibstem)$
+\bibliographystyle{numbered}
+\bibliography{$bibstem$}
+$endif$
+
+\end{document}

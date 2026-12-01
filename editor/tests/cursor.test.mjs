@@ -1,0 +1,164 @@
+// The cursor at the page and column marks (pages.js, breakcaret.js) and ⌘-click after ⌘C
+// (cmdchord.js): which line a press in a mark's gap goes to; the place a mark sits leaning (the cursor
+// drawn at the end of the line above it), kept while typing there and dropped when the cursor moves
+// off; and a click with ⌘ still down from ⌘C counted as a plain click.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { EditorState, TextSelection } from "prosemirror-state";
+import { schema } from "../src/schema.js";
+import { pagesPlugin, pagesKey, keptLean, withLean } from "../src/pages.js";
+import { bandSide, inBand } from "../src/breakcaret.js";
+import { chordTracker } from "../src/cmdchord.js";
+
+const N = schema.nodes;
+const p = (text) => N.paragraph.create(null, schema.text(text));
+
+test("a press between the line above a mark and the line below goes to the nearer line; on the label too", () => {
+  const above = { top: 470, bottom: 487 }, below = { top: 501, bottom: 518 }, mark = { top: 493, bottom: 495 };
+  assert.equal(bandSide(mark, above, below, 488), "above");
+  assert.equal(bandSide(mark, above, below, 493.5), "above");
+  assert.equal(bandSide(mark, above, below, 495), "below");
+  assert.equal(bandSide(mark, above, below, 500), "below");
+  // (no text above the mark, or none below: the other line)
+  assert.equal(bandSide(mark, null, below, 480), "below");
+  assert.equal(bandSide(mark, above, null, 510), "above");
+  // In the band: the gap and the mark itself, not the lines' own boxes; its label wherever it reaches
+  const label = { left: 828, right: 876, top: 485, bottom: 500 };
+  assert.ok(inBand(mark, label, above, below, 300, 490));
+  assert.ok(inBand(mark, label, above, below, 300, 494));
+  assert.ok(!inBand(mark, label, above, below, 300, 480));
+  assert.ok(!inBand(mark, label, above, below, 300, 505));
+  assert.ok(inBand(mark, label, above, below, 850, 486));
+  assert.ok(!inBand(mark, null, above, below, 850, 486));
+  // Between two paragraphs, a figure before the mark ends the band at its edge, though its legend's
+  // last line (the text above) is far up
+  const legend = { top: 200, bottom: 217 }, figureEdge = { top: 480, bottom: 520 };
+  assert.ok(inBand(mark, null, legend, below, 300, 300));
+  assert.ok(!inBand(mark, null, legend, below, 300, 300, figureEdge));
+  assert.ok(inBand(mark, null, legend, below, 300, 485, figureEdge));
+});
+
+function sample() {
+  // "One two three four." with page 2 starting at "four"
+  const doc = N.doc.create(null, [p("One two three four."), p("Five.")]);
+  const at = 1 + "One two three ".length;
+  let state = EditorState.create({ doc, plugins: [pagesPlugin(() => {})] });
+  state = state.apply(state.tr.setMeta(pagesKey, { mode: "draft", starts: [{ page: 1, pos: 0 }, { page: 2, pos: at }], cols: [] }));
+  return { state, at };
+}
+
+const widgets = (s) => pagesKey.get(s).props.decorations(s).find(0, s.doc.content.size).filter((d) => d.spec.key && d.spec.key.startsWith("pb2"));
+
+test("the place a page starts leans while the cursor is put there from the line above: its mark draws after the cursor", () => {
+  let { state, at } = sample();
+  assert.equal(widgets(state)[0].spec.side, -1);
+  // Put there, leaning: the mark goes after the cursor
+  state = state.apply(withLean(state.tr.setSelection(TextSelection.create(state.doc, at)), at));
+  assert.equal(pagesKey.getState(state).lean, at);
+  assert.equal(widgets(state)[0].spec.side, 1);
+  assert.match(widgets(state)[0].spec.key, /-lean$/);
+  // Typing there goes on the line above: the page's start moves on with the text
+  state = state.apply(state.tr.insertText("and "));
+  assert.equal(pagesKey.getState(state).lean, at + 4);
+  assert.equal(pagesKey.getState(state).starts[1].pos, at + 4);
+  assert.equal(widgets(state)[0].from, at + 4);
+  assert.equal(state.doc.textBetween(at, at + 4), "and ");
+  // The cursor moved off: the mark draws the cursor below it again, and stays where it is
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, at + 6)));
+  assert.equal(pagesKey.getState(state).lean, null);
+  assert.equal(widgets(state)[0].spec.side, -1);
+  state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, at + 4)));
+  state = state.apply(state.tr.insertText("x"));
+  assert.equal(pagesKey.getState(state).starts[1].pos, at + 4);   // (typed below the mark, without a lean)
+});
+
+test("a lean holds only at a page's or column's start inside a paragraph, with the cursor alone there; a new render keeps it", () => {
+  let { state, at } = sample();
+  const sel = (a, b = a) => TextSelection.create(state.doc, a, b);
+  const starts = pagesKey.getState(state).starts;
+  assert.equal(keptLean(at, sel(at), starts, [], state.doc), at);
+  assert.equal(keptLean(at, sel(at - 2, at), starts, [], state.doc), null);
+  assert.equal(keptLean(at - 1, sel(at - 1), starts, [], state.doc), null);
+  assert.equal(keptLean(at - 1, sel(at - 1), starts, [{ page: 1, pos: at - 1 }], state.doc), at - 1);
+  // (between two paragraphs: no place for a cursor to lean)
+  const between = state.doc.firstChild.nodeSize;
+  assert.equal(keptLean(between, { empty: true, head: between }, [{ page: 2, pos: between }], [], state.doc), null);
+  // The pages typeset again with the page still starting there: still leaning
+  state = state.apply(withLean(state.tr.setSelection(sel(at)), at));
+  state = state.apply(state.tr.setMeta(pagesKey, { starts: [{ page: 1, pos: 0 }, { page: 2, pos: at }], cols: [] }));
+  assert.equal(pagesKey.getState(state).lean, at);
+  // ... and starting elsewhere now: not
+  state = state.apply(state.tr.setMeta(pagesKey, { starts: [{ page: 1, pos: 0 }, { page: 2, pos: at - 4 }], cols: [] }));
+  assert.equal(pagesKey.getState(state).lean, null);
+});
+
+test("⌘-click selects the sentence only when ⌘ went down for it: still down from ⌘C or ⌘X, the click is a plain click", () => {
+  const t = chordTracker(true);
+  const key = (type, k, meta) => t.key({ type, key: k, metaKey: meta, ctrlKey: false });
+  const click = (meta) => ({ metaKey: meta, ctrlKey: false });
+  // ⌘ pressed, clicked: a ⌘-click
+  key("keydown", "Meta", true);
+  assert.ok(t.commandClick(click(true)));
+  assert.ok(!t.staleCommand(click(true)));
+  // ⌘C with it, ⌘ still down: a plain click
+  key("keydown", "c", true);
+  assert.ok(!t.commandClick(click(true)));
+  assert.ok(t.staleCommand(click(true)));
+  // let go and pressed again: a ⌘-click again
+  key("keyup", "Meta", false);
+  assert.ok(!t.commandClick(click(true)));
+  key("keydown", "Meta", true);
+  assert.ok(t.commandClick(click(true)));
+  // ⌘X, then the window lost the keyboard: not a ⌘-click until ⌘ is pressed again
+  key("keydown", "x", true);
+  assert.ok(!t.commandClick(click(true)));
+  key("keydown", "Meta", true);
+  t.blur();
+  assert.ok(!t.commandClick(click(true)));
+  // ⌘ pressed, the button down, ⌘ let go before the button comes up: still a ⌘-click
+  key("keydown", "Meta", true);
+  t.press();
+  key("keyup", "Meta", false);
+  assert.ok(t.commandClick(click(true)));
+  // ... but not the next click, with ⌘ still down after ⌘C
+  key("keydown", "Meta", true);
+  key("keydown", "c", true);
+  t.press();
+  assert.ok(!t.commandClick(click(true)) && t.staleCommand(click(true)));
+  // A click without ⌘ is neither
+  assert.ok(!t.commandClick(click(false)) && !t.staleCommand(click(false)));
+  // (27 Nov 2026) ⌘ let go reaching the page before the click it was pressed for (WebKit's key and
+  // mouse queues; the page busy, or the self-test's clicks): the click says ⌘ is down, the press was
+  // fresh, so it's a ⌘-click; after ⌘C it isn't; nor a second after the press
+  let ms = 0;
+  const r = chordTracker(true, () => ms);
+  const rkey = (type, k, meta) => r.key({ type, key: k, metaKey: meta, ctrlKey: false });
+  rkey("keydown", "Meta", true);
+  ms += 5;
+  rkey("keyup", "Meta", false);
+  ms += 5;
+  r.press();
+  assert.ok(r.commandClick(click(true)) && !r.staleCommand(click(true)), "the release came first");
+  rkey("keydown", "Meta", true);
+  rkey("keydown", "c", true);
+  rkey("keyup", "Meta", false);
+  r.press();
+  assert.ok(!r.commandClick(click(true)) && r.staleCommand(click(true)), "after ⌘C: plain");
+  rkey("keydown", "Meta", true);
+  rkey("keyup", "Meta", false);
+  ms += 1500;
+  r.press();
+  assert.ok(!r.commandClick(click(true)), "a second and more after: not that press's");
+  // (the window losing the keyboard forgets it)
+  rkey("keydown", "Meta", true);
+  rkey("keyup", "Meta", false);
+  r.blur();
+  r.press();
+  assert.ok(!r.commandClick(click(true)));
+  // Off the Mac: Ctrl, the same way (⌘ isn't it)
+  const w = chordTracker(false);
+  w.key({ type: "keydown", key: "Control", ctrlKey: true, metaKey: false });
+  assert.ok(w.commandClick({ ctrlKey: true, metaKey: false }));
+  w.key({ type: "keydown", key: "c", ctrlKey: true, metaKey: false });
+  assert.ok(!w.commandClick({ ctrlKey: true, metaKey: false }) && w.staleCommand({ ctrlKey: true, metaKey: false }));
+});

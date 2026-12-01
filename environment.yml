@@ -1,0 +1,25 @@
+# prose's conda environment, the same on macOS, Windows and Linux:
+#     conda env create -f environment.yml
+# then start prose with bin/prose (macOS, Linux) or bin\prose.cmd (Windows). The versions are the
+# ones prose is tested with.
+#
+# Linux: prose's window (pywebview) also needs GTK and WebKit2GTK from the system, e.g. on Ubuntu
+#     sudo apt install gir1.2-webkit2-4.1 python3-gi
+# or Qt: pip install "pywebview[qt]". Windows: the window uses Microsoft Edge WebView2, which
+# Windows 10 and 11 already have.
+name: prose
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pandoc=3.14          # Word, Markdown and LaTeX conversions
+  - tectonic=0.17        # LaTeX (the journals' own templates, the cover letter)
+  - pypdfium2=5.13       # reading and drawing PDFs (figures, annotated PDFs)
+  - pikepdf=10.16        # the PDF's accessibility tags
+  - pillow=13.0          # pictures
+  - nodejs=26            # only to build the editor (editor/build.mjs) and run its tests
+  - pytest               # the tests
+  - pip
+  - pip:
+      - typst==0.15.2    # the typeset pages
+      - pywebview==6.2.1 # the window (on a Mac it brings PyObjC, which the menus use)

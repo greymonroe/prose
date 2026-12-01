@@ -1,0 +1,31 @@
+{
+  "name": "prose-editor",
+  "private": true,
+  "version": "0.1.0",
+  "description": "The editor inside prose (built into prose/ui/js/editor.js)",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "@handlewithcare/prosemirror-suggest-changes": "0.1.8",
+    "harper.js": "3.2.0",
+    "mathlive": "0.111.4",
+    "prosemirror-commands": "1.7.2",
+    "prosemirror-dropcursor": "1.8.4",
+    "prosemirror-gapcursor": "1.4.1",
+    "prosemirror-history": "1.5.1",
+    "prosemirror-inputrules": "1.6.0",
+    "prosemirror-keymap": "1.2.3",
+    "prosemirror-model": "1.25.13",
+    "prosemirror-schema-list": "1.6.0",
+    "prosemirror-state": "1.4.4",
+    "prosemirror-tables": "1.8.5",
+    "prosemirror-transform": "1.12.5",
+    "prosemirror-view": "1.42.9"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

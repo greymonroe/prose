@@ -1,0 +1,148 @@
+%% prose: pandoc template for Heredity (Springer Nature), wrapping Springer Nature's sn-jnl class.
+%% References as Heredity's guide to authors asks: author-year citations, "(Thompson 1990)", and an
+%% alphabetical list in the Springer basic style, through sn-basic-heredity.bst (sn-basic.bst
+%% listing up to six authors before "et al.").
+%% Submission, also from the guide: double spacing (referee), lines numbered continuously
+%% (lineno), all margins at least 4 cm, and the abstract on a page of its own.
+\documentclass[pdflatex$if(submission)$,referee,lineno$endif$]{sn-jnl}
+
+\usepackage{graphicx}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{longtable,booktabs,array}
+\usepackage{multirow}
+\usepackage{calc}
+\usepackage{etoolbox}
+\usepackage{pdflscape}
+$if(prose-color)$
+\usepackage{xcolor}
+$endif$
+\usepackage{xcolor}
+\usepackage{textcomp}
+\usepackage{manyfoot}
+
+%% Citations: what sn-jnl's sn-basic option sets up (no comma between author and year), but
+%% loaded here so the bibliography style can be sn-basic-heredity, named at the end
+%% (sn-jnl itself loads hyperref and geometry)
+\usepackage[authoryear]{natbib}
+\setcitestyle{aysep={}}
+\setlength{\bibsep}{1em}
+\makeatletter
+\def\bibfont{\reset@font\fontfamily{\rmdefault}\normalsize\selectfont}
+\makeatother
+
+$if(submission)$
+%% "Manuscripts should be double-spaced, with all margins at least 4 cm in width."
+\geometry{margin=4cm}
+$endif$
+
+%% Pieces pandoc's own template normally provides
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{%
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+\makeatother
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+
+$if(supplementary)$
+\renewcommand{\figurename}{Supplementary Fig.}
+\renewcommand{\tablename}{Supplementary Table}
+$endif$
+
+%% prose: figures kept in their section (a float barrier before each heading, prose.lua)
+\usepackage{placeins}
+%% prose: no word broken with a hyphen at a line's end unless Layout > Hyphenate is on (a little
+%% more stretch between words instead, so the lines stay inside the margins). On, the title, the
+%% authors and the headings still aren't hyphenated, and \texorpdfstring keeps that out of the PDF's
+%% bookmarks (prose.lua)
+$if(hyphenate)$
+\providecommand{\texorpdfstring}[2]{#1}
+$else$
+\hyphenpenalty=10000
+\emergencystretch=3em
+$endif$
+%% prose: a table's number as on prose's pages and in Word, with the journal's separator from
+%% prose/journals.py LEGENDS ("Table 1.", "Table 1 |" or "Table 1"), in bold, then its title
+\makeatletter
+\def\prose@sep@period{.}\def\prose@sep@bar{\space|}\def\prose@sep@none{}
+\def\prose@tsep{\csname prose@sep@$if(prose-table-sep)$$prose-table-sep$$else$period$endif$\endcsname}
+\@ifpackageloaded{caption}{%
+  \DeclareCaptionLabelSeparator{prose}{\prose@tsep\space}%
+  \DeclareCaptionLabelFormat{prose}{#1\nobreakspace#2}%
+  \captionsetup[table]{$if(supplementary)$$else$labelformat=prose,$endif$labelsep=prose,labelfont+=bf,textfont+=md}%
+  $if(supplementary)$$else$\AtBeginDocument{\renewcommand\tablename{Table}}$endif$%
+}{%
+  %% (after the class's own definitions, some of which it makes at the document's start; #1 is
+  %% \@firstofone, or \@gobble for a caption without a number)
+  \AtBeginDocument{%
+    $if(supplementary)$$else$\renewcommand\tablename{Table}$endif$%
+    \def\fnum@table{\tablename\nobreakspace\thetable}%
+    \def\LT@makecaption#1#2#3{%
+      \LT@mcol\LT@cols c{\hbox to\z@{\hss\parbox[t]\LTcapwidth{%
+        \sbox\@tempboxa{#1{\textbf{#2\prose@tsep}\space}#3}%
+        \ifdim\wd\@tempboxa>\hsize #1{\textbf{#2\prose@tsep}\space}#3%
+        \else\hbox to\hsize{\hfil\box\@tempboxa\hfil}\fi
+        \endgraf\vskip\baselineskip}%
+      \hss}}}}%
+}
+\makeatother
+
+\begin{document}
+
+\title[$if(short-title)$$short-title$$else$$title$$endif$]{$title$}
+
+$for(authors)$
+\author$if(it.corresponding)$*$endif$$if(it.affiliation)$[$it.affiliation$]$endif${\fnm{$it.given$} \sur{$it.family$}}$if(it.corresponding)$$if(it.email)$
+\email{$it.email$}$endif$$endif$
+$endfor$
+
+$for(affiliations)$
+\affil[$it.id$]{\orgname{$it.name$}}
+$endfor$
+
+$if(submission)$
+\maketitle
+
+$if(abstract)$
+%% "This should not exceed 250 words and should be provided on a separate page in the file"
+%% (printed in groups, as sn-jnl's \maketitle does, so its indents stay with the abstract)
+\clearpage
+\abstract{$abstract$}
+{\parindent=0pt\printabstract\par}
+$endif$
+$if(keywords)$
+\keywords{$for(keywords)$$keywords$$sep$, $endfor$}
+{\parindent=0pt\printkeywords\par}
+$endif$
+$if(abstract)$
+\clearpage
+%% The text starts its page; floats wait for the next (as \maketitle keeps them off page 1)
+\suppressfloats
+$endif$
+$else$
+$if(abstract)$
+\abstract{$abstract$}
+$endif$
+
+$if(keywords)$
+\keywords{$for(keywords)$$keywords$$sep$, $endfor$}
+$endif$
+
+\maketitle
+$endif$
+
+$body$
+
+$if(bibstem)$
+\bibliographystyle{sn-basic-heredity}
+\bibliography{$bibstem$}
+$endif$
+
+\end{document}

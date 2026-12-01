@@ -1,0 +1,185 @@
+%% prose: pandoc template for GENETICS (Genetics Society of America, published by Oxford University
+%% Press). GENETICS's author guidelines offer GSA's Overleaf template and OUP's general LaTeX
+%% template, oup-authoring-template; this wraps OUP's template (GSA's class can only be downloaded
+%% from inside Overleaf). OUP's list of the journals it supports gives GENETICS's class options: the
+%% "contemporary" page design, large page, unnumbered section headings and author-date citations
+%% (natbib's default, with oup-abbrvnat.bst).
+%% One column (\onecolumn, which OUP's template offers for one-column layouts): pandoc's tables are
+%% longtables, which LaTeX can't set in two columns, and prose places figures at their true size.
+%% Submission: line numbers (lineno) and double spacing (setspace); the class has no options for them.
+\documentclass[$if(numbered-headings)$numsec$else$unnumsec$endif$,webpdf,contemporary,large]{oup-authoring-template}
+\onecolumn
+
+%% The class itself loads graphicx, amsmath, amssymb, array, multirow, natbib (author-year, round
+%% brackets) and hyperref
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{calc}
+\usepackage{etoolbox}
+\usepackage{pdflscape}
+$if(prose-color)$
+\usepackage{xcolor}
+$endif$
+$if(submission)$
+\usepackage{lineno}
+\linenumbers
+\usepackage{setspace}
+\doublespacing
+$endif$
+
+%% The first page's header has a place for the society logo, which OUP adds in production
+\providecommand{\societylogo}{}
+
+%% The class writes the page boxes as PostScript pdfmark specials on every page, which pdflatex
+%% ignores and XeTeX (prose's compile check, through Tectonic) can't read; skip them under XeTeX
+\makeatletter
+\ifdefined\XeTeXrevision
+  \let\shipout@PageObjects\relax
+  \let\rest@dvi@pages\relax
+\fi
+\makeatother
+
+%% The contemporary design loads arydshln (dashed table rules), which works inside a longtable only
+%% when loaded after longtable; longtable can't be loaded before this class (both define the table
+%% counter), so arydshln is switched off inside pandoc's longtables
+\makeatletter
+\AtBeginEnvironment{longtable}{\adl@inactivate}
+\makeatother
+
+%% pandoc's table captions in the class's own table-caption style (bold "Table 1", sans serif)
+\captionsetup[table]{labelfont=bf,labelsep=space,font=sf}
+
+%% Pieces pandoc's own template normally provides
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{%
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+\makeatother
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+
+$if(supplementary)$
+\renewcommand{\figurename}{Supplementary Figure}
+\renewcommand{\tablename}{Supplementary Table}
+$endif$
+%% prose: a legend's number with a full stop after it, "Figure 1." as the journal prints it (the
+%% class's has none; the title and panel letters come with the legend: prose.lua style_legend)
+\makeatletter
+\def\fnum@figure{\figurename~\thefigure.}
+\makeatother
+
+%% prose: figures kept in their section (a float barrier before each heading, prose.lua)
+\usepackage{placeins}
+%% prose: no word broken with a hyphen at a line's end unless Layout > Hyphenate is on (a little
+%% more stretch between words instead, so the lines stay inside the margins). On, the title, the
+%% authors and the headings still aren't hyphenated, and \texorpdfstring keeps that out of the PDF's
+%% bookmarks (prose.lua)
+$if(hyphenate)$
+\providecommand{\texorpdfstring}[2]{#1}
+$else$
+\hyphenpenalty=10000
+\emergencystretch=3em
+$endif$
+%% prose: a table's number as on prose's pages and in Word, with the journal's separator from
+%% prose/journals.py LEGENDS ("Table 1.", "Table 1 |" or "Table 1"), in bold, then its title
+\makeatletter
+\def\prose@sep@period{.}\def\prose@sep@bar{\space|}\def\prose@sep@none{}
+\def\prose@tsep{\csname prose@sep@$if(prose-table-sep)$$prose-table-sep$$else$period$endif$\endcsname}
+\@ifpackageloaded{caption}{%
+  \DeclareCaptionLabelSeparator{prose}{\prose@tsep\space}%
+  \DeclareCaptionLabelFormat{prose}{#1\nobreakspace#2}%
+  \captionsetup[table]{$if(supplementary)$$else$labelformat=prose,$endif$labelsep=prose,labelfont+=bf,textfont+=md}%
+  $if(supplementary)$$else$\AtBeginDocument{\renewcommand\tablename{Table}}$endif$%
+}{%
+  %% (after the class's own definitions, some of which it makes at the document's start; #1 is
+  %% \@firstofone, or \@gobble for a caption without a number)
+  \AtBeginDocument{%
+    $if(supplementary)$$else$\renewcommand\tablename{Table}$endif$%
+    \def\fnum@table{\tablename\nobreakspace\thetable}%
+    \def\LT@makecaption#1#2#3{%
+      \LT@mcol\LT@cols c{\hbox to\z@{\hss\parbox[t]\LTcapwidth{%
+        \sbox\@tempboxa{#1{\textbf{#2\prose@tsep}\space}#3}%
+        \ifdim\wd\@tempboxa>\hsize #1{\textbf{#2\prose@tsep}\space}#3%
+        \else\hbox to\hsize{\hfil\box\@tempboxa\hfil}\fi
+        \endgraf\vskip\baselineskip}%
+      \hss}}}}%
+}
+\makeatother
+
+\begin{document}
+
+%% The journal header. OUP adds the DOI, volume, issue and dates in production: prose prints no
+%% placeholders for them (none in the running heads, none on page 1)
+\journaltitle{GENETICS}
+\DOI{}
+\copyrightyear{\the\year}
+\pubyear{\the\year}
+\volume{}
+\vol{}
+\issue{}
+\access{}
+\appnotes{$if(article-type)$$article-type$$else$Investigation$endif$}
+\firstpage{1}
+%% prose: the running heads as the class prints them, without its placeholders ("Volume XX, Issue x"):
+%% the journal's name, the year and the page number. Page 1 without the copyright line "to be
+%% updated by the publisher", and its "Journal, 2026, XX, 1-4" without the volume.
+\makeatletter
+\def\@volume#1{}%% (the volume and the comma after it, left out)
+\g@addto@macro\ps@headings{%
+  \def\@evenhead{\hbox to \textwidth{\sffamily\fontsize{8bp}{10bp}\selectfont%
+    {{\fontseries{m}\fontsize{9bp}{10bp}\selectfont\thepage}}\hspace*{4pt}\raisebox{-1.5pt}{\rule{.3pt}{8pt}}\hspace*{4pt}{\strut\@journaltitle, \@pubyear}\hfill}}%
+  \def\@oddhead{\hbox to \textwidth{\hfill\sffamily\fontsize{8bp}{10bp}\selectfont
+    {{\strut\@journaltitle, \@pubyear}}\hspace*{4pt}\raisebox{-1.5pt}{\rule{.3pt}{8pt}}\hspace*{4pt}{{\fontseries{m}\fontsize{9bp}{10bp}\selectfont\thepage}}}}}
+\g@addto@macro\ps@opening{\let\@oddfoot\@empty\let\@evenfoot\@empty}
+\pagestyle{headings}
+\makeatother
+
+\title[$if(short-title)$$short-title$$else$$title$$endif$]{$title$}
+
+$for(authors)$
+\author[$it.affiliation$$if(it.corresponding)$$if(it.affiliation)$,$endif$\ensuremath{\ast}$endif$]{$it.given$ $it.family$}
+$endfor$
+
+$for(affiliations)$
+\address[$it.id$]{\orgname{$it.name$}}
+$endfor$
+
+\def\prosecorresp{}
+$for(authors)$
+$if(it.corresponding)$
+\ifdefempty{\prosecorresp}{}{\appto\prosecorresp{; }}\appto\prosecorresp{$it.given$ $it.family$$if(it.email)$, \href{mailto:$it.email$}{$it.email$}$endif$}
+$endif$
+$endfor$
+\ifdefempty{\prosecorresp}{}{\corresp[\ensuremath{\ast}]{Corresponding author: \prosecorresp}}
+
+$if(abstract)$
+%% Through a macro: the class's \abstract can't take a paragraph break, and the closing \par keeps
+%% the class's rule below the abstract on a line of its own when there are no keywords
+\long\def\proseabstract{$abstract$\par}
+\abstract{\proseabstract}
+$else$
+%% The class's title block stops on an undefined \@abstract when \abstract is never given
+\abstract{}
+$endif$
+
+$if(keywords)$
+\keywords{$for(keywords)$$keywords$$sep$, $endfor$}
+$endif$
+
+\maketitle
+
+$body$
+
+$if(bibstem)$
+\bibliographystyle{oup-abbrvnat}
+\bibliography{$bibstem$}
+$endif$
+
+\end{document}

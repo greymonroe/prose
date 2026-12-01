@@ -1,0 +1,56 @@
+name: Report a problem
+description: Something didn't work, looked wrong, or was confusing
+title: "Problem: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying prose! Short, specific reports help most, and screenshots help a lot:
+        paste or drag them into any box below.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you saw. If something looked or typeset wrong, a screenshot of prose (and of the exported file) shows it best.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What were you doing?
+      description: The steps that led to it.
+      placeholder: |
+        1. Chose Nature in Layout ▸ Journal
+        2. Inserted a citation from Zotero
+        3. Exported the journal's LaTeX
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+  - type: dropdown
+    id: computer
+    attributes:
+      label: Computer
+      options:
+        - Mac (Apple silicon, M1 or later)
+        - Mac (Intel)
+        - Windows
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: prose version
+      description: On a Mac: prose ▸ About prose. Help ▸ Report a Problem's report has it too.
+  - type: textarea
+    id: files
+    attributes:
+      label: Files (optional)
+      description: >-
+        If it happens with a particular document, attach a small .pwf that shows it (zip it first), or the report
+        from Help ▸ Report a Problem. Only attach what you're happy for anyone to see: issues are public.

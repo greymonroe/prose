@@ -1,0 +1,2657 @@
+"""What the editor can ask of Python (each method is a call from editor/src/rpc.js): documents,
+figures, the typeset pages, citations, exports, settings and the window."""
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import uuid
+
+from .. import __version__, datalinks, docfile, exporting, journalfigs, journals, languagetool, launchclock, libsync, mathpaste, pandoc_io, paperpile, recovery, refcheck, tools, versions, wordimport
+from .. import pictures as picture_files
+from ..citations import Citations
+from ..constants import APP_NAME, DOC_EXT, DOC_EXTS, DOC_KIND, MOSAIC_EXT, MOSAIC_EXTS, SETTINGS_DIR, doc_stem, with_doc_ext
+from ..render import Renderer
+from ..workspace import Workspace
+
+PREFS_FILE = os.path.join(SETTINGS_DIR, "prefs.json")
+# The view: "beside" (Pages Beside, the default: a clean column to type in, the typeset pages large
+# beside it, pagesFraction of the window, or hidden: pagesHidden) or "print" (Print Layout).
+# layoutVersion 2: prefs written since Pages Beside came; older ones are moved to it once
+# (_view_moved). Draft is no more: a view saved as "draft" is Pages Beside with the pages hidden.
+DEFAULT_PREFS = {"user_name": "", "paperpile_url": "", "bib_files": [], "recent": [],
+                 "view": {"layout": "beside", "layoutVersion": 2, "pagesFraction": 0.45, "pagesHidden": False, "pages": True,
+                          "navigation": True, "comments": True, "zoom": 1.0, "markup": "all"}}
+
+
+def _view_moved(view: dict, saved: dict) -> dict:
+    """The view from prefs saved before Pages Beside came (no layoutVersion): moved to Pages Beside
+    once, the view it had kept as layoutBefore (the first-time hint names it); Print Layout chosen
+    since is kept. Draft, saved before or since: Pages Beside with the pages hidden, the clean column
+    Draft gave (draftMoved: the status bar says so once)."""
+    before = view.get("layout")
+    if not (isinstance(saved, dict) and saved.get("layoutVersion", 1) >= 2):
+        if before in ("print", "draft"):
+            view["layoutBefore"] = before
+        view["layout"] = "beside"
+        view["layoutVersion"] = 2
+    if before == "draft":
+        view["layout"] = "beside"
+        view["layoutBefore"] = "draft"
+        view["pagesHidden"] = True
+        view["draftMoved"] = True
+    return view
+# The open and save boxes' file types: any prose document opens (.pwf, an older .prose); a new
+# one, and Save As, is saved as .pwf (constants.py has the one list)
+OPEN_PATTERN = ";".join(f"*{ext}" for ext in DOC_EXTS)
+OPEN_TYPES = (f"{DOC_KIND}s ({OPEN_PATTERN})",)
+SAVE_TYPES = (f"{DOC_KIND}s (*{DOC_EXT})",)
+UNIT_MM = {"mm": 1.0, "cm": 10.0, "in": 25.4, "pt": 25.4 / 72, "px": 25.4 / 96}
+
+
+def _length_mm(value: str | None) -> float:
+    m = re.match(r"^\s*([0-9.]+)\s*(mm|cm|in|pt|px)?\s*$", value or "")
+    return round(float(m.group(1)) * UNIT_MM[m.group(2) or "px"], 2) if m else 0.0
+
+
+# Opening a file in its own app or showing it in its folder is the shared library's
+# (_labapp/platform.py): a file that would run as a program is shown, never opened
+from .._labapp.platform import RUNNABLE, open_path as _open_path   # noqa: E402,F401
+
+
+
+def kind_of_safe(source: str) -> str:
+    from .. import journallibrary
+    try:
+        return journallibrary.kind_of(source)
+    except ValueError:
+        return ""
+
+
+def double_click_time() -> float:
+    """The longest gap between a double-click's two clicks, in seconds, as the system has it (System
+    Settings ▸ Mouse/Accessibility on a Mac, the Mouse control panel in Windows); 0.5 elsewhere."""
+    try:
+        if sys.platform == "darwin":
+            import AppKit
+            t = float(AppKit.NSEvent.doubleClickInterval())
+        elif sys.platform == "win32":
+            import ctypes
+            t = ctypes.windll.user32.GetDoubleClickTime() / 1000
+        else:
+            t = 0.5
+    except Exception:
+        t = 0.5
+    return t if 0.05 <= t <= 10 else 0.5
+
+
+class Api:
+    def __init__(self):
+        # The app's windows, a document in each, by number (pywebview's Window objects), and what
+        # each has open: {path, dirty, doc_id, title}. Each editor sends its window's number with
+        # every request (server.py), so `window` is the one asking (as mosaic does)
+        self._windows: dict[str, object] = {}
+        self._win_state: dict[str, dict] = {}
+        self._snapshots: dict[str, dict] = {}   # (a manuscript's copies for its response's line numbers, by its id)
+        self._messages: dict[str, list] = {}    # (messages for a document's window, by its file)
+        self._line_ws: dict[str, object] = {}   # (a manuscript read from its file for line numbers, by path)
+        self._caller = threading.local()
+        self._next_win = 1
+        self._win_lock = threading.Lock()
+        self._prefs_lock = threading.RLock()
+        self._new_window = None                # window.py's: opens a window (path, kind)
+        self.hidden_windows = False            # the smoke test's: windows are never shown
+        # Documents the Finder opened prose with (macopen.py) wait for the first editor
+        self._launched = threading.Event()
+        self._launched.set()
+        self._launch_docs: list[str] = []
+        self._launch_taken = False
+        self._ready: set[str] = set()          # windows whose editor has started
+        self.jobs: dict[str, dict] = {}   # exports running in the background (export_start)
+        self.workspaces: dict[str, Workspace] = {}
+        self.lock = threading.Lock()
+        self._prefs = None
+        self.citations = Citations(self.prefs_get)
+
+    # 0. Windows: one per document
+    @property
+    def window(self):
+        """The window the current request came from (outside a request, the first one)."""
+        win = getattr(self._caller, "win", None)
+        windows = dict(self._windows)   # (a window can close meanwhile)
+        if win in windows:
+            return windows[win]
+        return next(iter(windows.values()), None)
+
+    @window.setter
+    def window(self, w) -> None:
+        """One window, as window 1 (or none)."""
+        self._windows.clear()
+        if w is not None:
+            self._windows["1"] = w
+
+    @property
+    def current_path(self) -> str | None:
+        """The calling window's document file (None: never saved)."""
+        return self._win_state.get(self._caller_win() or "", {}).get("path")
+
+    def _caller_win(self) -> str | None:
+        win, windows = getattr(self._caller, "win", None), list(self._windows)
+        return win if win in windows else next(iter(windows), None)
+
+    def _reserve_window(self) -> str:
+        """The number for a window about to open (its editor's address carries it)."""
+        with self._win_lock:
+            win = str(self._next_win)
+            self._next_win += 1
+            return win
+
+    def _add_window(self, win: str, w) -> None:
+        self._windows[win] = w
+
+    def _remove_window(self, win: str) -> None:
+        """A window closed: its document's working folder and recovery copy go (it was saved,
+        or closed without saving when asked)."""
+        self._windows.pop(win, None)
+        state = self._win_state.pop(win, {})
+        self._ready.discard(win)
+        if state.get("doc_id"):
+            self.close_document(state["doc_id"])
+
+    def path_of_uid(self, uid: str) -> str | None:
+        """The file open in the window with this pywebview id (the title bar's menu)."""
+        for win, w in list(self._windows.items()):
+            if getattr(w, "uid", None) == uid:
+                return self._win_state.get(win, {}).get("path")
+        return None
+
+    def _show(self, w) -> None:
+        if not self.hidden_windows:
+            w.show()
+        if sys.platform == "darwin":
+            from . import macmenu
+            macmenu.note_front(w.uid)   # the menu bar's commands go to it
+
+    def show_document(self, path: str) -> bool:
+        """Bring the window that has this document open to the front; False if none has."""
+        key = os.path.realpath(path)
+        for win, state in list(self._win_state.items()):
+            w = self._windows.get(win)
+            if w is not None and state.get("path") == key:
+                self._show(w)
+                return True
+        return False
+
+    def open_window(self, path: str | None = None, kind: str = "open") -> dict:
+        """A new window: with this document (kind "open"; one open already comes to the front
+        instead), importing this Word file ("import"), a new document ("new"), or the sample
+        document ("sample")."""
+        if self._new_window is None or not self._windows:
+            return {"opened": False}
+        if kind == "open" and path and self.show_document(path):
+            return {"shown": True}
+        self._new_window(os.path.abspath(os.path.expanduser(path)) if path else None, kind)
+        return {"opened": True}
+
+    def close_window(self) -> bool:
+        """Close the calling window, unless it's the last."""
+        win = self._caller_win()
+        if win is None or len(self._windows) < 2:
+            return False
+        w = self._windows[win]
+        w.confirm_close = False
+        threading.Timer(0.1, w.destroy).start()   # once this answer is back with the editor
+        return True
+
+    def launch_documents(self) -> list[str]:
+        """The documents prose was opened with from the Finder, for the first editor to open; []
+        for the others. Waits for the app to finish launching, when macOS has handed them over."""
+        self._launched.wait(5)
+        with self._win_lock:
+            win = self._caller_win()
+            if win is not None:
+                self._ready.add(win)
+            if self._launch_taken:
+                return []
+            self._launch_taken = True
+            docs, self._launch_docs = self._launch_docs, []
+        return docs
+
+    def _system_open(self, paths: list[str]) -> list[str]:
+        """Documents macOS asks prose to open while it runs: one open already comes to the front,
+        and before any editor has started they wait for the first. Returns the rest, for the
+        editor in front to open (macopen.py)."""
+        rest = [p for p in paths if not self.show_document(p)]
+        with self._win_lock:
+            if rest and not self._launch_taken:
+                self._launch_docs.extend(rest)
+                return []
+        return rest
+
+    def _ready_uids(self) -> list[str]:
+        return [w.uid for win, w in list(self._windows.items()) if win in self._ready]
+
+    # 1. The app and its settings
+    def hello(self) -> dict:
+        from .. import fonts
+        if not getattr(self, "_library_started", False) and not self._library_offline():
+            self._library_started = True   # (the journal library's list, read at most once a day, in the background)
+            from .. import journallibrary
+            journallibrary.refresh_in_background(self._library())
+        return {"version": __version__, "app": APP_NAME, "docExt": DOC_EXT, "docExts": list(DOC_EXTS), "mosaicExts": list(MOSAIC_EXTS), "journals": journals.refresh_user(),   # (your own journals read again: one added in mosaic since)
+                "placeholders": journals.placeholders(),
+                "fonts": fonts.available(), "fontFallbacks": fonts.FALLBACKS, "sizes": fonts.SIZES, "prefs": self.prefs_get(), "platform": sys.platform,
+                # (the system's double-click time, seconds: a click on a cross-reference waits that long
+                # before following it, so a double-click can still open its dialog)
+                "doubleClick": double_click_time(),
+                # (the menus in the window: Windows and Linux; on a Mac with PROSE_HTML_MENUS, to try them)
+                "html_menus": sys.platform != "darwin" or bool(os.environ.get("PROSE_HTML_MENUS")),
+                # documents open in windows of their own; whether this is the window prose opened with
+                "windows": self._new_window is not None, "firstWindow": self._caller_win() in (None, "1"),
+                # (when prose started, for the first window: how long its document took to open, launchclock.py)
+                "launch": launchclock.take() if self._caller_win() in (None, "1") else None}
+
+    def prefs_get(self) -> dict:
+        if self._prefs is None:
+            prefs = json.loads(json.dumps(DEFAULT_PREFS))
+            try:
+                with open(PREFS_FILE, encoding="utf-8") as fh:
+                    saved = json.load(fh)
+                prefs.update({k: v for k, v in saved.items() if k != "view"})
+                saved_view = saved.get("view") if isinstance(saved.get("view"), dict) else {}
+                prefs["view"].update(saved_view)
+                _view_moved(prefs["view"], saved_view)
+            except (OSError, ValueError):
+                pass
+            self._prefs = prefs
+        return self._prefs
+
+    def prefs_set(self, changes: dict) -> dict:
+        # (one change at a time: each window's requests come on threads of their own; and a temporary
+        # file of its own, so another prose running at once can't write over it half-way)
+        with self._prefs_lock:
+            prefs = self.prefs_get()
+            for k, v in changes.items():
+                if k == "view" and isinstance(v, dict):
+                    prefs["view"].update(v)
+                else:
+                    prefs[k] = v
+            os.makedirs(SETTINGS_DIR, exist_ok=True)
+            tmp = f"{PREFS_FILE}.{uuid.uuid4().hex[:8]}.tmp"
+            try:
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump(prefs, fh, indent=1)
+                os.replace(tmp, PREFS_FILE)
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+            if "holdMenu" in changes and sys.platform == "darwin":   # (the Mac's accent menu: macpresshold.py)
+                from . import macpresshold
+                macpresshold.apply(changes["holdMenu"] is not False)
+        if "macWritingHelp" in changes and sys.platform == "darwin":   # (Settings' switch: every window now, macwriting.py)
+            try:
+                from . import macwriting
+                macwriting.apply(self)
+            except Exception as exc:   # noqa: BLE001 (the next start has it)
+                print(f"Couldn't change the Mac's writing help: {exc}", file=sys.stderr, flush=True)
+        return prefs
+
+    def mac_accent_menu(self) -> bool | None:
+        """Whether the Mac's own press-and-hold accent menu is on in prose (None off the Mac): off
+        while prose's hold menu is (macpresshold.py; the self-test checks it)."""
+        if sys.platform != "darwin":
+            return None
+        from . import macpresshold
+        return macpresshold.mac_menu_on()
+
+    def _remember(self, path: str) -> None:
+        recent = [p for p in self.prefs_get().get("recent", []) if p != path]
+        self.prefs_set({"recent": [path] + recent[:9]})
+        if sys.platform == "darwin":
+            try:
+                from PyObjCTools import AppHelper
+
+                from . import macmenu
+                AppHelper.callAfter(macmenu.set_recent, self.prefs_get()["recent"])
+            except Exception:   # noqa: BLE001 (the menu just isn't updated)
+                pass
+
+    # 2. Documents
+    def workspace(self, doc_id: str) -> Workspace:
+        return self.workspaces[doc_id]
+
+    def _new_workspace(self) -> Workspace:
+        ws = Workspace()
+        ws.renderer = Renderer(ws)
+        with self.lock:
+            self.workspaces[ws.id] = ws
+        return ws
+
+    def new_document(self) -> dict:
+        return {"docId": self._new_workspace().id}
+
+    def sample_document(self) -> dict:
+        """Help ▸ Sample Document (and the first time prose opens): a short made-up paper showing what
+        prose does (samples/welcome.md; its references and comments in welcome.json), its figure
+        drawn by Typst (samples/figure.typ), as a new document that isn't saved anywhere."""
+        import typst
+        here = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "samples")
+        ws = self._new_workspace()
+        fig = os.path.join(ws.dir, "sample-figure.pdf")
+        with open(fig, "wb") as fh:
+            fh.write(typst.compile(os.path.join(here, "figure.typ"), format="pdf"))
+        try:
+            info = ws.add_figure(fig)
+        finally:
+            os.remove(fig)
+        with open(os.path.join(here, "welcome.md"), encoding="utf-8") as fh:
+            md = (fh.read().replace("assets/SAMPLE_FIGURE", f"assets/{info['asset']}")
+                  .replace("SAMPLE_W", f"{info['width']}mm").replace("SAMPLE_H", f"{info['height']}mm"))
+        with open(os.path.join(here, "welcome.json"), encoding="utf-8") as fh:
+            extra = json.load(fh)
+        return {"docId": ws.id, "path": None, "name": "Welcome to prose", "pandoc": pandoc_io.md_to_json(md),
+                "review": extra.get("review") or {"comments": {}}, "references": extra.get("references") or [],
+                "settings": extra.get("settings") or {}}
+
+    def journal_starter(self, key: str) -> dict | None:
+        """A template's starter document (a house template's sections), as pandoc JSON."""
+        path = journals.journal(key).get("starter")
+        if not path or not os.path.isfile(path):
+            return None
+        with open(path, encoding="utf-8") as fh:
+            return pandoc_io.md_to_json(fh.read())
+
+    def close_document(self, doc_id: str) -> bool:
+        """A document closed: saved, or its changes thrown away when asked (its recovery copy too)."""
+        ws = self.workspaces.pop(doc_id, None)
+        if ws:
+            ws.close()
+        recovery.discard(doc_id)
+        return True
+
+    def _dialog_open(self, types: tuple, title: str = "") -> str | None:
+        import webview
+        res = self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=False, file_types=types)
+        return res[0] if res else None
+
+    def _dialog_save(self, name: str, types: tuple) -> str | None:
+        answer = getattr(self, "_selftest_save", None)
+        if answer is not None:   # (the self-test's stand-in for the save box: selftest_next_save)
+            self._selftest_save, self._selftest_offered = None, name
+            return os.path.join(answer, name) if os.path.isdir(answer) else answer
+        import webview
+        res = self.window.create_file_dialog(webview.FileDialog.SAVE, save_filename=name, file_types=types)
+        if not res:
+            return None
+        return res if isinstance(res, str) else res[0]
+
+    def choose_file(self, kind: str = "document") -> str | None:
+        """Ask which file to open: a prose document or a Word file (File ▸ Open: a Word file opens as a
+        new prose document), just a Word file, either to compare, or a PDF."""
+        if kind == "word":
+            return self._dialog_open(("Word documents (*.docx)",))
+        if kind in ("compare", "document"):
+            return self._dialog_open((f"{DOC_KIND}s and Word documents ({OPEN_PATTERN};*.docx)",))
+        if kind == "pdf":
+            return self._dialog_open(("PDFs (*.pdf)",))
+        return self._dialog_open(OPEN_TYPES)
+
+    # Compare (editor/src/compare.js): this document and another version of it, the differences
+    # tracked, in a window of its own
+    def compare_author(self, path: str) -> str:
+        """Who made a version: a Word file's last author (its own record), else the file's name."""
+        if path.lower().endswith(".docx"):
+            try:
+                import zipfile
+                xml = zipfile.ZipFile(path).read("docProps/core.xml").decode("utf-8", "replace")
+                for tag in ("cp:lastModifiedBy", "dc:creator"):
+                    m = re.search(rf"<{tag}>([^<]+)</{tag}>", xml)
+                    if m and m.group(1).strip():
+                        return m.group(1).strip()
+            except (KeyError, OSError, ValueError):
+                pass
+        return os.path.splitext(os.path.basename(path))[0]
+
+    def compare_start(self, doc_id: str, pandoc: dict, references: list, settings: dict, name: str,
+                      other: str, other_is_revised: bool = True, author: str = "", here: bool = False) -> dict:
+        """Load the other version (a Word file or a prose document) into a new document's folder,
+        with this document's figures, and open a window that compares them (or, with one window,
+        hand the versions back): {"opened": True} or the versions for the editor to compare."""
+        ws = self._new_workspace()
+        try:
+            got = self._word_into(other, ws) if other.lower().endswith(".docx") else self._prose_into(other, ws)
+        except Exception:
+            self.close_document(ws.id)
+            raise
+        mine = self.workspaces.get(doc_id)
+        if mine is not None:   # (this document's figures, for its side of the comparison)
+            for f in os.listdir(mine.assets):
+                if not os.path.exists(os.path.join(ws.assets, f)):
+                    shutil.copyfile(os.path.join(mine.assets, f), os.path.join(ws.assets, f))
+        refs = {r.get("id"): r for r in [*(references or []), *(got.get("references") or [])] if r.get("id")}
+        other_name = os.path.splitext(os.path.basename(other))[0]
+        job = {"docId": ws.id, "original": got["pandoc"] if not other_is_revised else pandoc,
+               "revised": got["pandoc"] if other_is_revised else pandoc, "references": list(refs.values()),
+               "settings": settings, "author": author or self.compare_author(other),
+               # (a Word file: what Word has for prose's own is set aside when comparing, compare.js)
+               "wordSide": ("revised" if other_is_revised else "original") if other.lower().endswith(".docx") else None,
+               "name": f"{name} compared with {other_name}" if other_is_revised else f"{other_name} compared with {name}"}
+        if here or self._new_window is None or not self._windows:
+            return job
+        token = uuid.uuid4().hex
+        self._compares = getattr(self, "_compares", {})
+        self._compares[token] = job
+        self._new_window(None, f"compare:{token}")
+        return {"opened": True}
+
+    def window_with(self, pandoc: dict, settings: dict, name: str, here: bool = False) -> dict:
+        """A new document (the Response to Reviewers, say) in a window of its own: {"opened": True},
+        or (one window, or here) the document for the editor to load."""
+        ws = self._new_workspace()
+        job = {"docId": ws.id, "path": None, "pandoc": pandoc, "settings": settings, "name": name,
+               "references": [], "review": {"comments": {}}}
+        if here or self._new_window is None or not self._windows:
+            return job
+        token = uuid.uuid4().hex
+        self._compares = getattr(self, "_compares", {})
+        self._compares[token] = job
+        self._new_window(None, f"job:{token}")
+        return {"opened": True}
+
+    def window_job_take(self, token: str) -> dict | None:
+        return getattr(self, "_compares", {}).pop(token, None)
+
+    def compare_take(self, token: str) -> dict | None:
+        """The versions a new window compares (compare_start)."""
+        return getattr(self, "_compares", {}).pop(token, None)
+
+    def _prose_into(self, path: str, ws) -> dict:
+        got = docfile.load(path, ws.assets)
+        return {"pandoc": got["pandoc"] or pandoc_io.md_to_json(got["markdown"]), "references": got["references"]}
+
+    def open_document(self, path: str | None = None) -> dict | None:
+        """Open a prose document (.pwf, or an older .prose; asking which, if no path): its text as
+        pandoc JSON and the rest. Its path stays as it is, so Save saves it under its own name."""
+        path = path or self._dialog_open(OPEN_TYPES)
+        if not path:
+            return None
+        ws = self._new_workspace()
+        try:
+            got = docfile.load(path, ws.assets)
+        except docfile.DocumentError:
+            self.close_document(ws.id)
+            raise
+        self._remember(os.path.abspath(path))
+        return {"docId": ws.id, "path": os.path.abspath(path), "name": os.path.splitext(os.path.basename(path))[0],
+                "pandoc": got["pandoc"] or pandoc_io.md_to_json(got["markdown"]), "review": got["review"],
+                "references": got["references"], "settings": got["settings"], "stamp": datalinks.stamp(path)}
+
+    def import_word(self, path: str | None = None) -> dict | None:
+        """A Word file as a new prose document: its text, comments, tracked changes and pictures."""
+        path = path or self._dialog_open(("Word documents (*.docx)",))
+        if not path:
+            return None
+        ws = self._new_workspace()
+        return self._word_into(path, ws)
+
+    def _word_into(self, path: str, ws) -> dict:
+        """A Word file converted into this workspace: the document as import_word gives it."""
+        media = os.path.join(ws.dir, "media")
+        # (highlights, font colours and capitals marked for pandoc in a copy: wordimport.py)
+        marked = os.path.join(ws.dir, "import-marked.docx")
+        looks = wordimport.mark_looks(path, marked)
+        pd = pandoc_io.docx_to_json(marked if looks else path, media)
+        if looks:
+            wordimport.looks_from_marks(pd)
+            os.remove(marked)
+        # Pictures become the document's figures, at the size Word showed them
+        images: list = []
+        exporting._images(pd, images)
+        for img in images:
+            src = img["c"][2][0]
+            full = src if os.path.isabs(src) else os.path.join(ws.dir, src)
+            if not os.path.isfile(full):
+                full = os.path.join(media, os.path.basename(src))
+            try:
+                info = ws.add_figure(full)
+            except (ValueError, OSError):
+                continue
+            kv = dict(img["c"][0][2])
+            width = _length_mm(kv.get("width")) or info["width"]
+            img["c"][0][2] = [["page", "1"], ["width", f"{width}mm"]]
+            img["c"][2][0] = f"assets/{info['asset']}"
+        # Tidying (wordimport.py): replies into their threads, empty headings out
+        threads = wordimport.thread_replies(path, pd, paperpile.stringify)
+        dropped = wordimport.drop_empty_headings(pd, paperpile.stringify)
+        # Paperpile's citations from Google Docs (paperpile.py): into citations, where the library has them
+        refs, report = [], None
+        if paperpile.find(pd):
+            pd, refs, report = self._link_paperpile(pd, {})
+        return {"docId": ws.id, "path": None, "name": os.path.splitext(os.path.basename(path))[0], "pandoc": pd,
+                "review": {"comments": threads}, "references": refs, "paperpile": report,
+                "tidied": {"emptyHeadings": dropped, "replies": sum(len(t["thread"]) - 1 for t in threads.values())},
+                "settings": {"journal": self.prefs_get().get("last_journal") or journals.DEFAULT}}
+
+    def _link_paperpile(self, pd: dict, choices: dict, force: bool = False) -> tuple[dict, list, dict]:
+        """Paperpile's citations into citations of the libraries' references: (pandoc, the
+        references now cited, report)."""
+        items = self.citations.library(force=force)
+        found = paperpile.find(pd)
+        mapping, report = paperpile.resolve(found, items, choices)
+        report["converted"] = paperpile.convert(pd, mapping)
+        report["sources"] = self.citations.status()
+        index = {it.get("id"): it for it in items}
+        refs = [index[k] for k in dict.fromkeys(mapping.values()) if k in index]
+        return pd, refs, report
+
+    def paperpile_link(self, pandoc: dict, choices: dict | None = None) -> dict:
+        """References ▸ Link Paperpile Citations, and the choices after an import: the document
+        with Paperpile's citations made into citations, the references they cite, and a report."""
+        if not paperpile.find(pandoc):
+            return {"pandoc": None, "references": [], "paperpile": {"links": 0}}
+        pd, refs, report = self._link_paperpile(pandoc, choices or {}, force=True)
+        return {"pandoc": pd, "references": refs, "paperpile": report}
+
+    def save_document(self, doc_id: str, payload: dict, path: str | None = None, save_as: bool = False,
+                      expected: str | None = None, force: bool = False) -> dict | None:
+        """Save a document (asking where, for one never saved or for Save As). Each save is also kept
+        as a version (File ▸ Browse Versions), and the recovery copy goes. {"path", "name", "id",
+        "stamp"}. expected: the file's stamp when it was opened or last saved here; when the file has
+        changed since (synced from another computer, saved from another window), nothing is written
+        and {"conflict": True, "changed"} comes back, unless force."""
+        ws = self.workspace(doc_id)
+        old = os.path.abspath(path) if path else None
+        if path and not save_as and expected and not force:
+            now = datalinks.stamp(path)
+            if now is not None and now != expected:
+                return {"conflict": True, "path": os.path.abspath(path), "changed": os.path.getmtime(path)}
+        if not path or save_as:
+            name = (payload.get("suggestedName") or "Untitled").strip() or "Untitled"
+            # (Save As takes .pwf, an older .prose too; one typed with .prose keeps it)
+            path = self._dialog_save(doc_stem(name) + DOC_EXT, SAVE_TYPES)
+            if not path:
+                return None
+            path = with_doc_ext(path)
+        path = os.path.abspath(path)
+        # The document's id, for its versions: kept by renames and moves; new for a new file
+        settings = dict(payload.get("settings") or {})
+        if not settings.get("id") or (save_as and path != old):
+            settings["id"] = uuid.uuid4().hex
+        else:
+            # (a copy of the file, a Finder duplicate, starts a history of its own the first time it's
+            # saved: its id's last save was as another file, still there with this id)
+            try:
+                last = versions.last_path(settings["id"])
+            except ValueError:
+                last = None
+            if last and os.path.abspath(last) != path and os.path.isfile(last) and docfile.read_id(last) == settings["id"]:
+                settings["id"] = uuid.uuid4().hex
+        markdown = pandoc_io.json_to_md(payload["pandoc"])
+        docfile.save(path, markdown, payload.get("review") or {"comments": {}}, payload.get("references") or [],
+                     settings, ws.assets, payload.get("assets") or [], payload["pandoc"])
+        self._remember(path)
+        name = os.path.splitext(os.path.basename(path))[0]
+        version_error = None
+        try:
+            versions.keep(settings["id"], {**payload, "settings": settings}, path, name, ws.assets)
+        except Exception as exc:   # noqa: BLE001 (the save itself worked: the editor says it couldn't keep a version)
+            version_error = str(exc) or type(exc).__name__
+            print(f"Couldn't keep a version: {exc}", file=sys.stderr, flush=True)
+        recovery.discard(doc_id)
+        return {"path": path, "name": name, "id": settings["id"], "stamp": datalinks.stamp(path),
+                **({"versionError": version_error} if version_error else {})}
+
+    # A manuscript and its Supplementary Information in files of their own, linked to each other
+    # (editor/src/supplement.js)
+    def write_linked_document(self, doc_id: str, folder: str | None, suggested: str, payload: dict, path: str | None = None) -> dict | None:
+        """Save a new document made from this one (its supplement, or the supplement's manuscript):
+        asks where, beside this one; its figures and data files from this document's. {"path",
+        "name", "id"}."""
+        import webview
+        ws = self.workspace(doc_id)
+        kwargs = {"save_filename": (suggested or "Untitled") + DOC_EXT, "file_types": SAVE_TYPES}
+        if folder and os.path.isdir(folder):
+            kwargs["directory"] = folder
+        if not path:   # (given by the self-test, so there's no save box)
+            res = self.window.create_file_dialog(webview.FileDialog.SAVE, **kwargs)
+            if not res:
+                return None
+            path = res if isinstance(res, str) else res[0]
+        path = os.path.abspath(with_doc_ext(path))
+        settings = {**(payload.get("settings") or {}), "id": uuid.uuid4().hex}
+        docfile.save(path, pandoc_io.json_to_md(payload["pandoc"]), payload.get("review") or {"comments": {}},
+                     payload.get("references") or [], settings, ws.assets, payload.get("assets") or [], payload["pandoc"])
+        self._remember(path)
+        return {"path": path, "name": os.path.splitext(os.path.basename(path))[0], "id": settings["id"]}
+
+    def read_linked_document(self, doc_id: str, path: str, with_assets: bool = True) -> dict:
+        """Read the other file of a manuscript and its supplement (without opening it): its text
+        (pandoc JSON), settings, references and comments, its figures and data files copied into this
+        document's assets (with_assets) for exports and Bring It Back In. {"pandoc", "settings",
+        "references", "review", "path", "stamp"} or {"error"}."""
+        if not path or not os.path.isfile(path):
+            return {"error": f"“{os.path.basename(path or '')}” isn't where it was: it may have been moved or renamed."}
+        try:
+            got = docfile.load(path, self.workspace(doc_id).assets if with_assets else None)
+        except docfile.DocumentError as exc:
+            return {"error": str(exc)}
+        return {"pandoc": got["pandoc"] or pandoc_io.md_to_json(got["markdown"]), "settings": got["settings"],
+                "references": got["references"], "review": got["review"], "path": os.path.abspath(path),
+                "stamp": os.path.getmtime(path)}
+
+    # A Response to Reviewers' line numbers (render.line_numbers): the manuscript's latest copies,
+    # sent by its window while it's open (else read from its file), typeset line-numbered on their own
+    def manuscript_snapshot(self, key: str, doc_id: str, variants: dict, settings: dict, references: list) -> int:
+        """The manuscript's latest clean copy and copy with its changes shown; returns its revision."""
+        rev = self._snapshots.get(key, {}).get("rev", 0) + 1
+        self._snapshots[key] = {"doc_id": doc_id, "variants": variants, "settings": settings, "references": references, "rev": rev}
+        return rev
+
+    def manuscript_rev(self, key: str, path: str | None) -> str:
+        """What the line numbers would be worked out from, as a token: the open window's copy, or the
+        file as last saved."""
+        snap = self._snapshots.get(key)
+        if snap and snap["doc_id"] in self.workspaces:
+            return f"live:{snap['rev']}"
+        return f"file:{os.path.getmtime(path)}" if path and os.path.isfile(path) else "none"
+
+    def line_numbers(self, key: str, path: str | None, copy: str = "clean") -> dict:
+        """{"anchors": {passage id: {"from", "to", "page"}}, "rev"} in the manuscript's line-numbered
+        copy (copy "marked": the one with its changes shown), or {"error"}."""
+        from .. import render
+        rev = self.manuscript_rev(key, path)
+        snap = self._snapshots.get(key)
+        try:
+            if snap and snap["doc_id"] in self.workspaces:
+                ws = self.workspaces[snap["doc_id"]]
+                pd = snap["variants"].get(copy) or snap["variants"].get("clean")
+                settings, refs = snap["settings"], snap["references"]
+            elif path and os.path.isfile(path):
+                ws = self._line_ws.get(path)
+                if ws is None:
+                    ws = self._line_ws[path] = Workspace()
+                got = docfile.load(path, ws.assets)
+                pd = got["pandoc"] or pandoc_io.md_to_json(got["markdown"])
+                if copy == "marked":
+                    pd.setdefault("meta", {})["prose-markup"] = {"t": "MetaString", "c": "show"}
+                settings = {**got["settings"], "cites": True}
+                refs = got["references"]
+            else:
+                return {"error": "The manuscript isn't where it was: it may have been moved or renamed.", "rev": rev}
+            return {"anchors": render.line_numbers(ws, pd, settings, refs), "rev": rev}
+        except Exception as exc:   # noqa: BLE001 (said in the response's status)
+            return {"error": str(exc), "rev": rev}
+
+    # Messages from one document's window to another's (a line reference sent to its response; the
+    # response asking its manuscript to show a passage): kept until that window takes them, the window
+    # nudged if it's open, opened if it isn't
+    def send_to_document(self, path: str, payload: dict, open_it: bool = True) -> dict:
+        key = os.path.realpath(path)
+        self._messages.setdefault(key, []).append(payload)
+        for win, state in list(self._win_state.items()):
+            w = self._windows.get(win)
+            if w is not None and state.get("path") == key:
+                self._show(w)
+                try:
+                    w.evaluate_js("window.PR && PR.app && PR.app.takeMessages && PR.app.takeMessages()")
+                except Exception:   # noqa: BLE001 (it takes them when it next looks)
+                    pass
+                return {"delivered": "open"}
+        if open_it and os.path.isfile(key):
+            return {"delivered": "opening", **self.open_window(key)}
+        return {"delivered": "queued"}
+
+    def take_messages(self, path: str | None) -> list:
+        return self._messages.pop(os.path.realpath(path), []) if path else []
+
+    def file_stamp(self, path: str) -> float | None:
+        """When a file last changed (None: it isn't there)."""
+        return os.path.getmtime(path) if path and os.path.isfile(path) else None
+
+    def rename_document(self, path: str, name: str) -> dict:
+        """Rename a saved document's file, in its folder: {"path", "name"} or {"error"}. Its
+        extension stays: .pwf, or an older document's .prose."""
+        ext = os.path.splitext(path or "")[1] if path and path.lower().endswith(DOC_EXTS) else DOC_EXT
+        name = doc_stem((name or "").strip()).strip()
+        if not name:
+            return {"error": "Type a name for the file."}
+        if any(c in name for c in "/\\:") or name.startswith("."):
+            return {"error": "A file name can't start with a full stop or contain / \\ or :."}
+        if not path or not os.path.isfile(path):
+            return {"error": "The file isn't where it was: it may have been moved or deleted."}
+        new = os.path.join(os.path.dirname(os.path.abspath(path)), name + ext)
+        if os.path.exists(new) and not os.path.samefile(new, path):   # (same file: only the case changes)
+            return {"error": f"There's already a file called “{name}{ext}” there."}
+        if new != os.path.abspath(path):
+            os.rename(path, new)
+        recent = [new if p == os.path.abspath(path) else p for p in self.prefs_get().get("recent", [])]
+        self.prefs_set({"recent": recent})
+        self._remember(new)
+        win = self._caller_win()
+        if win in self._win_state:   # (its window's document, for the title bar and Open)
+            self._win_state[win]["path"] = os.path.realpath(new)
+        return {"path": new, "name": name}
+
+    # Recovery copies (recovery.py): unsaved changes kept about every 30 seconds
+    def recovery_save(self, doc_id: str, payload: dict, path: str | None, name: str) -> bool:
+        """A recovery copy kept; False (and said in the log) when it couldn't be: the editor tries again."""
+        ws = self.workspaces.get(doc_id)
+        if ws is None:
+            recovery._log(f"{doc_id}: no copy kept, its working folder isn't open")
+            return False
+        try:
+            recovery.save_copy(doc_id, payload, path, name, ws.assets)
+        except Exception as exc:
+            recovery._log(f"{doc_id}: no copy kept ({type(exc).__name__}: {exc})")
+            raise
+        return True
+
+    def recovery_discard(self, doc_id: str) -> bool:
+        recovery.discard(doc_id)
+        return True
+
+    def recovery_left(self, new_only: bool = False) -> list:
+        """Recovery copies left by a prose that stopped without closing them. new_only: only those
+        not offered yet in this prose (start-up, and the checks again after it), which are then
+        counted as offered; File ▸ Recover Unsaved Changes… lists them all."""
+        left = recovery.left_behind()
+        if new_only:
+            offered = self.__dict__.setdefault("_recovery_offered", set())
+            left = [e for e in left if e["session"] not in offered]
+            offered.update(e["session"] for e in left)
+        return left
+
+    def recovery_restore(self, session: str) -> dict:
+        """A left-behind recovery copy, opened as a document with unsaved changes."""
+        ws = self._new_workspace()
+        got = recovery.restore(session, ws.id, ws.assets)
+        return {"docId": ws.id, "path": got.get("path"), "name": got.get("name"), "pandoc": got["pandoc"],
+                "review": got.get("review") or {"comments": {}}, "references": got.get("references") or [],
+                "settings": got.get("settings") or {}, "updated": got.get("updated")}
+
+    def recovery_delete(self, session: str) -> bool:
+        recovery.discard(session)
+        return True
+
+    # Versions (versions.py): each save, kept on this Mac
+    def versions_list(self, doc_uid: str) -> dict:
+        return versions.listing(doc_uid)
+
+    def keep_version(self, doc_id: str, doc_uid: str, payload: dict, label: str, path: str | None = None, name: str = "") -> str | None:
+        """The document as it is now kept as a named version (kept for good): "Sent as Word". Its id."""
+        if not doc_uid:
+            return None
+        entry = versions.keep(doc_uid, payload, path or "", name, self.workspace(doc_id).assets, label=label)
+        return entry["id"]
+
+    def name_version(self, doc_uid: str, vid: str, label: str | None) -> bool:
+        return versions.name_version(doc_uid, vid, label)
+
+    def versions_delete(self, doc_uid: str, vids: list[str]) -> int:
+        """Versions removed (Browse Versions ▸ Delete): how many went."""
+        return versions.delete(doc_uid, list(vids or []))
+
+    def version_pandoc(self, doc_id: str, doc_uid: str, vid: str) -> dict:
+        """A version's text (pandoc JSON) and comments, its figures copied into this document's."""
+        got = versions.load(doc_uid, vid, self.workspace(doc_id).assets)
+        return {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}}}
+
+    # Google Docs, automatically (gdrive.py): your own Google Cloud key, signed in once
+    def google_status(self) -> dict:
+        from .. import gdrive
+        return gdrive.status()
+
+    def google_set_client(self, text: str | None = None) -> dict:
+        """The OAuth client JSON: its text, else asked for as a file."""
+        from .. import gdrive
+        if not text:
+            text = self._dialog_open(("JSON files (*.json)",))
+            if not text:
+                return gdrive.status()
+        return gdrive.set_client(text)
+
+    def google_sign_in(self) -> dict:
+        from .. import gdrive
+        return gdrive.sign_in()
+
+    def google_sign_out(self) -> dict:
+        from .. import gdrive
+        return gdrive.sign_out()
+
+    def google_send(self, doc_id: str, pandoc: dict, settings: dict, references: list, name: str, stamp: str | None = None) -> dict:
+        """The document as a Word file (its version stamped), into your Drive as a Google Doc: {"id", "link"}."""
+        from .. import gdrive
+        ws = self.workspace(doc_id)
+        path = os.path.join(ws.dir, "for-google.docx")
+        exporting.export_docx(ws, pandoc, settings, references, path)
+        if stamp:
+            exporting.word_stamp(path, stamp)
+        return gdrive.upload_docx(path, name)
+
+    def google_fetch(self, doc_id: str, file_id: str) -> dict:
+        """The Google Doc back, as a Word file in this document's working folder: {"path", "modified", "by"}."""
+        from .. import gdrive
+        ws = self.workspace(doc_id)
+        return gdrive.fetch_docx(file_id, os.path.join(ws.dir, f"from-google-{int(__import__('time').time())}.docx"))
+
+    # Review ▸ Combine (editor/src/combine.js): co-authors' copies, each with the version it was made from
+    def choose_combine_files(self) -> list:
+        import webview
+        res = self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
+                                             file_types=(f"Word documents and {DOC_KIND}s (*.docx;{OPEN_PATTERN})",))
+        return list(res) if res else []
+
+    def combine_read(self, doc_id: str, path: str) -> dict:
+        """A co-author's copy: its text (pandoc JSON) and comments, who made it, and the version it was
+        made from (its stamp: "<document id>/<version id>", or None)."""
+        ws = self.workspace(doc_id)
+        if path.lower().endswith(".docx"):
+            got = self._word_into(path, ws)
+            return {"pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}}, "author": self.compare_author(path),
+                    "stamp": exporting.word_stamp_of(path), "name": os.path.basename(path)}
+        got = docfile.load(path, ws.assets)
+        return {"pandoc": got["pandoc"] or pandoc_io.md_to_json(got["markdown"]), "review": got.get("review") or {"comments": {}},
+                "author": os.path.splitext(os.path.basename(path))[0], "stamp": (got.get("settings") or {}).get("sentFrom"),
+                "name": os.path.basename(path)}
+
+    def version_open(self, doc_uid: str, vid: str) -> dict:
+        """A version, as a document to open (its figures in a new working copy)."""
+        ws = self._new_workspace()
+        got = versions.load(doc_uid, vid, ws.assets)
+        return {"docId": ws.id, "pandoc": got["pandoc"], "review": got.get("review") or {"comments": {}},
+                "references": got.get("references") or [], "settings": got.get("settings") or {}}
+
+    def version_save_copy(self, doc_uid: str, vid: str, suggested: str, path: str | None = None) -> dict | None:
+        """Save a version as a file of its own (asking where): a new document, with its own history."""
+        path = path or self._dialog_save((suggested or "Version") + DOC_EXT, SAVE_TYPES)
+        if not path:
+            return None
+        path = with_doc_ext(path)
+        tmp = Workspace()
+        try:
+            got = versions.load(doc_uid, vid, tmp.assets)
+            settings = {**(got.get("settings") or {}), "id": uuid.uuid4().hex}
+            docfile.save(path, pandoc_io.json_to_md(got["pandoc"]), got.get("review") or {"comments": {}},
+                         got.get("references") or [], settings, tmp.assets, got.get("assets") or [], got["pandoc"])
+        finally:
+            tmp.close()
+        return {"path": os.path.abspath(path)}
+
+    # 3. The typeset pages
+    def render(self, doc_id: str, pandoc: dict, blocks: list, settings: dict, references: list) -> dict:
+        return self.workspace(doc_id).renderer.render(pandoc, blocks, settings, references)
+
+    def page_spot(self, doc_id: str, rev: int | None, index: int, fx: float, fy: float) -> dict | None:
+        """What's under a click on a page in Typeset Pages (render.Renderer.spot): a figure, a line, or
+        the page's top; None when that render's pages are gone."""
+        r = self.workspace(doc_id).renderer
+        return r.spot(rev, int(index), float(fx), float(fy)) if r else None
+
+    def figure_place(self, doc_id: str, rev: int | None, ids: list, parts: list | None = None, which=0) -> dict | None:
+        """Where a figure printed in Typeset Pages, and one part of its legend there (a cross-reference
+        followed; render.Renderer.figure_place); None when that render's pages are gone."""
+        r = self.workspace(doc_id).renderer
+        return r.figure_place(rev, list(ids or []), parts, which) if r else None
+
+    # 4. Figures
+    def add_figure(self, doc_id: str, path: str | None = None) -> dict | None:
+        path = path or self._dialog_open(("Pictures (*.pdf;*.svg;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.gif;*.webp;*.bmp;*.heic)",))
+        if not path:
+            return None
+        return self.workspace(doc_id).add_figure(path)
+
+    # Pasting (editor/src/paste.js; the Mac's clipboard in macpaste.py)
+    def copied_for_word(self, html: str, text: str) -> bool:
+        """After a copy or cut in the editor (copyword.js): the Mac's clipboard HTML for other apps
+        made prose's own, so text with no colour chosen pastes into Word as its Automatic colour
+        (maccopy.py). Windows and Linux: the editor's HTML is on the clipboard as it is."""
+        if sys.platform != "darwin":
+            return False
+        from . import maccopy
+        return maccopy.fix_copy(html, text)
+
+    def paste_data(self, doc_id: str, pictures: bool = False) -> dict:
+        """The clipboard for a paste: its HTML as Word or the browser left it, and (pictures: the
+        editor found no HTML) pictures on their own, placed in the document: figure files copied
+        in Finder (linked to their files, so they update), else a PDF, PNG or TIFF."""
+        out: dict = {"html": None, "pictures": []}
+        if sys.platform != "darwin":
+            return out
+        from . import macpaste
+        snap = macpaste.current()
+        out["html"] = snap.get("html")
+        if not pictures:
+            return out
+        ws = self.workspace(doc_id)
+        errors = []
+        for path in snap.get("files") or []:
+            if os.path.splitext(path)[1].lower() in macpaste.FIGURE_FILES:
+                try:
+                    out["pictures"].append(ws.add_figure(path))
+                except Exception as exc:  # noqa: BLE001 (said in the editor)
+                    errors.append(f"“{os.path.basename(path)}” couldn't be placed: {exc}")
+            else:
+                errors.append(f"prose can place PDF, PNG and JPEG figures, not “{os.path.basename(path)}”")
+        pic = snap.get("picture")
+        if not out["pictures"] and pic:
+            try:
+                out["pictures"].append(ws.add_picture_bytes(pic["data"], size_pt=pic.get("size_pt"), crop=True))
+            except picture_files.PictureError as exc:
+                errors.append(f"The picture couldn't be pasted: {exc}")
+        if errors and not out["pictures"]:
+            out["error"] = errors[0]
+        return out
+
+    # (the types of picture a paste can hand the page, for files it gives no name to)
+    PASTE_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "application/pdf": ".pdf", "image/svg+xml": ".svg", "image/tiff": ".tiff",
+                   "image/gif": ".gif", "image/webp": ".webp", "image/bmp": ".bmp", "image/heic": ".heic"}
+
+    def paste_files(self, doc_id: str, files: list) -> dict:
+        """Pictures the page itself was handed by a paste, where prose reads no clipboard of its own
+        (Windows and Linux): figure files copied in Explorer or the file manager, placed at their true
+        size (but not linked to their files: the page isn't told where they are), and a screenshot's
+        picture (the page names it image.png), cropped as a pasted picture is. As paste_data:
+        {"pictures", "error"?}. files: [{"name", "type", "data" (a data: URL)}]."""
+        from ..workspace import PICTURE_TYPES
+        ws = self.workspace(doc_id)
+        out: dict = {"pictures": []}
+        errors = []
+        for f in files or []:
+            name = os.path.basename(str(f.get("name") or "").replace("\\", "/")) or "picture"
+            ext = os.path.splitext(name)[1].lower() or self.PASTE_TYPES.get(str(f.get("type") or ""), "")
+            if ext not in PICTURE_TYPES:
+                errors.append(f"prose places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP, BMP and HEIC pictures, not “{name}”")
+                continue
+            try:
+                data = base64.b64decode(str(f.get("data") or "").split(",", 1)[-1])
+                if name == "image.png" or not os.path.splitext(name)[1]:
+                    out["pictures"].append(ws.add_picture_bytes(data, crop=True))
+                    continue
+                tmp = os.path.join(ws.dir, f"paste-{uuid.uuid4().hex[:8]}{ext}")
+                with open(tmp, "wb") as fh:
+                    fh.write(data)
+                try:
+                    info = ws.add_figure(tmp)
+                finally:
+                    os.remove(tmp)
+                out["pictures"].append({**info, "original": None})
+            except Exception as exc:  # noqa: BLE001 (said in the editor)
+                errors.append(f"“{name}” couldn't be placed: {exc}")
+        if errors and not out["pictures"]:
+            out["error"] = errors[0]
+        return out
+
+    def paste_pictures(self, doc_id: str, items: list) -> list:
+        """The pictures in pasted HTML (paste.js's placeholders: src, width, height in mm), each
+        fetched and placed at the size it was shown at: [{"ok": True, "asset", ...} or
+        {"ok": False, "error"}], in order."""
+        from concurrent.futures import ThreadPoolExecutor
+        ws = self.workspace(doc_id)
+
+        def one(it: dict) -> dict:
+            try:
+                data = picture_files.fetch(it.get("src") or "")
+                info = ws.add_picture_bytes(data, width=float(it.get("width") or 0) or None,
+                                            height=float(it.get("height") or 0) or None)
+                return {"ok": True, **info}
+            except picture_files.PictureError as exc:
+                return {"ok": False, "error": str(exc)}
+            except Exception as exc:  # noqa: BLE001 (said in the editor)
+                return {"ok": False, "error": f"it couldn't be read ({exc})"}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return list(pool.map(one, items or []))
+
+    def share_assets(self, doc_id: str, names: list) -> list:
+        """Figures pasted from another window's document: their pictures copied into this one's
+        (pictures are named by their content, so a name is the same picture everywhere). Returns
+        the names copied."""
+        ws = self.workspace(doc_id)
+        copied = []
+        for name in names or []:
+            if not isinstance(name, str) or "/" in name or name.startswith(".") or os.path.exists(os.path.join(ws.assets, name)):
+                continue
+            for other in list(self.workspaces.values()):
+                src = os.path.join(other.assets, name)
+                if other is not ws and os.path.isfile(src):
+                    shutil.copyfile(src, os.path.join(ws.assets, name + ".tmp"))
+                    os.replace(os.path.join(ws.assets, name + ".tmp"), os.path.join(ws.assets, name))
+                    copied.append(name)
+                    break
+        return copied
+
+    def figure_crop(self, doc_id: str, asset: str, page: int = 1) -> dict:
+        return self.workspace(doc_id).crop_of(asset, page)
+
+    def figure_pages(self, doc_id: str, asset: str, pages: list | None = None) -> dict:
+        """A placed PDF's pages: {"count", "pages": [{"page", "width", "height", "crop_top",
+        "crop_bottom"}]} for the ones asked for (Insert ▸ Picture and Choose Page… place them)."""
+        from ..workspace import crop_rows, measure
+        ws = self.workspace(doc_id)
+        path = ws.asset_path(asset)
+        count = measure(path, 1)["pages"]
+        out = []
+        for page in pages or []:
+            page = min(max(int(page), 1), count)
+            info = measure(path, page)
+            rows = crop_rows(path, page) or {"top": 0.0, "bottom": 0.0}
+            out.append({"page": page, "width": info["width"], "height": info["height"], "crop_top": rows["top"], "crop_bottom": rows["bottom"]})
+        return {"count": count, "pages": out}
+
+    def citation_texts(self, citations: list, references: list, journal_key: str) -> list:
+        """The citations (each its keys, in order) as author and year, for the editor: in the journal's
+        own style when it gives author and year, else APA's (View ▸ Citations While Writing)."""
+        j = journals.journal(journal_key)
+        csl = j.get("csl") if journals.citation_format(j.get("csl")) == "author-date" else journals.APA_CSL
+        key = json.dumps([citations, references, csl], sort_keys=True)
+        cache = self.__dict__.setdefault("_cite_cache", {})
+        if key not in cache:
+            if len(cache) > 20:
+                cache.clear()
+            cache[key] = pandoc_io.citation_texts(citations, references, csl)
+        return cache[key]
+
+    # Grammar & Spelling ▸ Check Thoroughly: LanguageTool on this Mac (languagetool.py), each long step
+    # a job that export_status reports on and export_cancel stops
+    def _background(self, work, path: str = "") -> dict:
+        job = uuid.uuid4().hex[:12]
+        entry = {"progress": exporting.Progress(), "done": False, "result": None, "error": None, "cancelled": False}
+        self.jobs[job] = entry
+
+        def run():
+            try:
+                entry["result"] = work(entry["progress"])
+            except (exporting.Cancelled, languagetool.Cancelled):
+                entry["cancelled"] = True
+            except Exception as exc:   # noqa: BLE001 (said in the editor)
+                entry["error"] = str(exc) or exc.__class__.__name__
+            finally:
+                entry["done"] = True
+        threading.Thread(target=run, daemon=True).start()
+        return {"job": job, "path": path}
+
+    def grammar_lt_status(self) -> dict:
+        return languagetool.status()
+
+    def grammar_lt_install_start(self, ngrams: bool = False) -> dict:
+        """LanguageTool and its Java downloaded into prose's folder (ngrams: its n-gram data)."""
+        return self._background(lambda progress: languagetool.install(progress, bool(ngrams)), languagetool.folder())
+
+    def grammar_lt_check_start(self, texts: list, language: str = "en-US", disabled_rules: list | None = None,
+                               disabled_categories: list | None = None) -> dict:
+        """Each paragraph (texts, each once) checked by LanguageTool: its result {"results": [matches
+        per text], "ngrams"} (languagetool.check)."""
+        return self._background(lambda progress: languagetool.check(texts, language, disabled_rules or [], disabled_categories or [], progress))
+
+    def grammar_lt_stop(self) -> bool:
+        languagetool.SERVER.stop()
+        return True
+
+    def bibliography(self, keys: list, references: list, journal_key: str, author_year: bool = False) -> list:
+        """The reference list as the journal formats it, for the editor (under References, and the
+        References pane): [{"id", "html"}] in its order (keys: as they're cited). author_year: as the
+        text reads while writing (View ▸ Citations While Writing), APA's for a journal that numbers."""
+        csl = journals.journal(journal_key).get("csl")
+        if author_year and journals.citation_format(csl) != "author-date":
+            csl = journals.APA_CSL
+        key = json.dumps([keys, references, csl], sort_keys=True)
+        cache = self.__dict__.setdefault("_bib_cache", {})
+        if key not in cache:
+            if len(cache) > 20:
+                cache.clear()
+            cache[key] = pandoc_io.bibliography_html(keys, references, csl)
+        return cache[key]
+
+    # The Supplementary Information's data files (editor/src/supplement.js)
+    def add_data_files(self, doc_id: str, multiple: bool = True) -> list:
+        """Ask for one or more data files and copy them into the document: [{"asset", "name",
+        "bytes", "original"}] (empty when none were chosen)."""
+        import webview
+        res = self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=multiple, file_types=("All files (*.*)",))
+        if not res:
+            return []
+        ws = self.workspace(doc_id)
+        return [ws.add_data_file(p) for p in (res if isinstance(res, (list, tuple)) else [res])]
+
+    def open_data_file(self, doc_id: str, asset: str, original: str = "") -> bool:
+        """A data file opened in its own app: the file it came from, else the document's copy."""
+        path = original if original and os.path.isfile(original) else self.workspace(doc_id).asset_path(asset)
+        _open_path(path)
+        return True
+
+    def show_data_file(self, doc_id: str, asset: str, original: str = "") -> bool:
+        """A data file shown in its folder (Finder, Explorer, or the file manager)."""
+        path = original if original and os.path.isfile(original) else self.workspace(doc_id).asset_path(asset)
+        _open_path(path, reveal=True)
+        return True
+
+    def check_data_files(self, doc_id: str, files: list) -> list:
+        """Data files whose original has changed since it was added: each with its new asset."""
+        ws = self.workspaces.get(doc_id)
+        return ws.check_data_links(files) if ws else []
+
+    # An annotated PDF's notes (pdfnotes.py): read with the words they're on, their pictures
+    # (handwriting, drawings) into the document's figures folder
+    def read_pdf_notes(self, doc_id: str, path: str) -> dict:
+        from .. import pdfnotes
+        try:
+            return pdfnotes.read(path, self.workspace(doc_id).assets)
+        except Exception as exc:   # noqa: BLE001 (said in the dialog)
+            return {"error": f"prose couldn't read that PDF's notes: {exc}"}
+
+    def handwriting_reader(self) -> bool:
+        """Whether handwriting can be read on this computer (macOS's Vision): built now if need be."""
+        from .. import pdfnotes
+        return pdfnotes.ocr_tool() is not None
+
+    # Equations pasted from Word (their OMML) or a web page (MathML), as LaTeX (mathpaste.py)
+    def math_to_tex(self, kind: str, items: list) -> list:
+        return mathpaste.omml_to_tex(items) if kind == "omml" else mathpaste.mathml_to_tex(items)
+
+    # The appearance (View ▸ Appearance): the window's own parts follow it on macOS (title bar,
+    # menus, scroll bars); on Windows and Linux the window frame follows the system's
+    def set_appearance(self, mode: str) -> bool:
+        """"dark", "light" or "system"."""
+        if sys.platform != "darwin":
+            return False
+        try:
+            import AppKit
+            from PyObjCTools import AppHelper
+        except ImportError:
+            return False
+        name = {"dark": "NSAppearanceNameDarkAqua", "light": "NSAppearanceNameAqua"}.get(mode)
+
+        def apply():
+            look = AppKit.NSAppearance.appearanceNamed_(getattr(AppKit, name)) if name else None
+            AppKit.NSApplication.sharedApplication().setAppearance_(look)
+        AppHelper.callAfter(apply)
+        return True
+
+    # Liquid Glass (View ▸ Glass: _labapp/glass.py, editor/src/glass.js)
+    def set_glass(self, level: str, titlebar: list | None = None) -> dict:
+        """The calling window's glass at a level (off, subtle, standard, clear), the Mac's title bar
+        tinted [r, g, b, a] to match the ribbon: what the window got (Off when the system reduces
+        transparency), for the page to paint itself to match."""
+        from .._labapp import glass
+        self._watch_glass()
+        w = self.window
+        try:
+            return glass.apply(w, level, titlebar) if w is not None else glass.state(level, kind="css")
+        except Exception as exc:   # noqa: BLE001 (the window stays solid; the page imitates the glass)
+            print(f"Glass unavailable: {exc}", file=sys.stderr, flush=True)
+            return {**glass.state(level), "material": "css"}
+
+    def glass_describe(self) -> dict:
+        """The calling window's glass as the Mac has it (the self-test's check), {} elsewhere."""
+        if sys.platform != "darwin" or self.window is None:
+            return {}
+        from .._labapp.mac import glass as macglass
+        return macglass.describe(self.window)
+
+    def _watch_glass(self) -> None:
+        """Reduce Transparency or Increase Contrast switched in System Settings: each window told."""
+        if getattr(self, "_glass_watched", False):
+            return
+        self._glass_watched = True
+        from .._labapp import glass
+
+        def changed(settings: dict) -> None:
+            script = f"window.PR && PR.app.glass && PR.app.glass.systemChanged({json.dumps(settings)})"
+            for w in list(self._windows.values()):   # (off the main thread: evaluate_js waits for it)
+                threading.Thread(target=lambda w=w: w.evaluate_js(script), daemon=True).start()
+        glass.watch(changed)
+
+    # References: Add by DOI/PMID, and Check References (refcheck.py)
+    def lookup_reference(self, text: str, existing: list | None = None) -> dict:
+        """The paper a DOI, PMID or PMCID names, as a reference with a citation key of its own
+        (li2009fast; a letter added when this document has the key already): the item, or {"error"}."""
+        from ..citations import make_key
+        try:
+            item = refcheck.lookup(text)
+        except refcheck.LookupError_ as exc:
+            return {"error": f"prose couldn't find that paper: {exc}"}
+        keys = set(existing or [])
+        base = make_key(item)
+        key, n = base, 0
+        while key in keys:
+            n += 1
+            key = base + "abcdefghijklmnopqrstuvwxyz"[(n - 1) % 26] * (1 + (n - 1) // 26)
+        return {**item, "id": key}
+
+    def zotero_open(self) -> str | None:
+        """Where Zotero would put a paper (its selected collection), or None when it isn't open."""
+        return libsync.zotero_target()
+
+    def add_references_to_zotero(self, items: list) -> dict:
+        """References into Zotero (open on this computer), as Zotero's own import takes them."""
+        if libsync.zotero_target() is None:
+            return {"error": "Zotero isn't open: open it, then try again."}
+        bib = pandoc_io.csljson_to_bibtex(items)
+        entries = list(libsync.bibtex_entries(bib).values())
+        return libsync.add_to_zotero(entries)
+
+    def export_references(self, items: list, fmt: str = "bib", name: str = "References") -> dict | None:
+        """References ▸ Export References: the references cited (CSL JSON, the document's own copies)
+        as a BibTeX, RIS or CSL JSON file for anyone's reference manager, where the save box says:
+        {"path", "count"}, or None if it was cancelled (refexport.py)."""
+        from .. import refexport
+        label, ext = refexport.FORMATS.get(fmt, refexport.FORMATS["bib"])
+        fmt = fmt if fmt in refexport.FORMATS else "bib"
+        stem = re.sub(r'[/:\\*?"<>|]+', "-", str(name or "References")).strip(" .-") or "References"
+        path = self._dialog_save(f"{stem}.{ext}", (f"{label} (*.{ext})",))
+        if not path:
+            return None
+        if not path.lower().endswith(f".{ext}"):
+            path += f".{ext}"
+        return {"path": path, "count": refexport.write(items or [], fmt, path)}
+
+    def check_references_start(self, items: list, online: bool = True) -> bool:
+        """References ▸ Check References, in the background: see check_references_poll."""
+        state = {"done": False, "progress": "Starting", "result": None, "error": None}
+        self._refcheck = state
+
+        def run():
+            try:
+                state["result"] = refcheck.health(items, online=online, progress=lambda m: state.__setitem__("progress", m))
+            except Exception as exc:   # noqa: BLE001 (said in the dialog)
+                state["error"] = str(exc)
+            state["done"] = True
+        threading.Thread(target=run, daemon=True).start()
+        return True
+
+    def check_references_poll(self) -> dict:
+        return dict(getattr(self, "_refcheck", None) or {"done": True, "result": None, "error": "Not started"})
+
+    def reference_by_doi(self, doi: str, key: str) -> dict:
+        """A DOI's record as a reference with the given key (a preprint's published version, kept
+        under the preprint's key so its citations follow), or {"error"}."""
+        try:
+            return {**refcheck.by_doi(doi), "id": key}
+        except refcheck.LookupError_ as exc:
+            return {"error": str(exc)}
+
+    # Tables and numbers linked to the files R writes (datalinks.py)
+    def choose_linked_file(self, kind: str = "table") -> str | None:
+        """A table (CSV, TSV, Excel) or a values file (those, or JSON) to link to."""
+        import webview
+        kinds = ("Tables (*.csv;*.tsv;*.txt;*.tab;*.xlsx)",) if kind == "table" else ("Values files (*.csv;*.tsv;*.txt;*.tab;*.xlsx;*.json)",)
+        res = self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=False, file_types=kinds + ("All files (*.*)",))
+        if not res:
+            return None
+        return res[0] if isinstance(res, (list, tuple)) else res
+
+    def read_linked_table(self, path: str, sheet=None, doc_path: str | None = None) -> dict:
+        """A table's rows, its sheets (Excel), stamp, and its path from the document's folder."""
+        return {**datalinks.read_table(path, sheet), "path": path, "rel": datalinks.relative(path, doc_path)}
+
+    def read_linked_values(self, path: str, doc_path: str | None = None) -> dict:
+        """A values file's numbers by name, its stamp, and its path from the document's folder."""
+        return {**datalinks.read_values(path), "path": path, "rel": datalinks.relative(path, doc_path)}
+
+    def check_linked_data(self, links: list, doc_path: str | None = None) -> list:
+        """Linked files that changed (or moved, or are gone) since they were last read."""
+        return datalinks.check(links, os.path.dirname(os.path.abspath(doc_path)) if doc_path else None)
+
+    def choose_paper(self) -> str | None:
+        """A paper (a prose document) to make a chapter of."""
+        import webview
+        res = self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=False, file_types=OPEN_TYPES)
+        if not res:
+            return None
+        return res[0] if isinstance(res, (list, tuple)) else res
+
+    def read_paper(self, doc_id: str, path: str, thesis_path: str | None = None) -> dict:
+        """A paper for a dissertation's chapter: its text, settings and references, its figures copied
+        into the dissertation's assets; its stamp, and its path from the dissertation's folder."""
+        got = self.read_linked_document(doc_id, path, True)
+        if got.get("error"):
+            return got
+        return {**got, "stamp": datalinks.stamp(path), "rel": datalinks.relative(path, thesis_path), "name": os.path.basename(path)}
+
+    def show_linked_file(self, path: str) -> bool:
+        """A linked file shown in its folder (Finder, Explorer, or the file manager)."""
+        if path and os.path.exists(path):
+            _open_path(path, reveal=True)
+            return True
+        return False
+
+    def selftest_annotate_pdf(self, src: str, out: str) -> str:
+        """For the self-test: a PDF of the document annotated as a co-author would (a highlight with a
+        note on "apical dominance", a strike-through on "very", a sticky note on "Affected", a drawing
+        over "sandy soil")."""
+        from .. import pdf
+        return pdf.run("prose.pdfnotes:annotate_for_selftest", src, out)   # (in the PDF helper)
+
+    def selftest_linked_files(self, table: list, values: dict) -> dict:
+        """For the self-test: a table and a values file as R would write them (written again on each
+        call, a second later on the clock, so their stamps change)."""
+        import csv
+        import time
+        d = self.selftest_dir()
+        tpath, vpath = os.path.join(d, "summary_table.csv"), os.path.join(d, "values.csv")
+        with open(tpath, "w", encoding="utf-8", newline="") as fh:
+            csv.writer(fh).writerows(table)
+        with open(vpath, "w", encoding="utf-8", newline="") as fh:
+            csv.writer(fh).writerows([["NAME", "VALUE"], *[[k, v] for k, v in values.items()]])
+        # (each write a second on from the last, so its stamp changes even where the disk keeps whole seconds)
+        self._selftest_clock = max(time.time(), getattr(self, "_selftest_clock", 0) + 1)
+        for p in (tpath, vpath):
+            os.utime(p, (self._selftest_clock, self._selftest_clock))
+        return {"table": tpath, "values": vpath}
+
+    def check_figures(self, doc_id: str, figures: list) -> list:
+        """Figures whose file has changed (re-exported): each with its new asset. A figure showing a
+        journal's copy of its mosaic document follows the copy's file; one whose author has exported
+        their own figure again since the copy was made comes back as {"relabel": True, "id"}: the
+        copy is to be made again (journalfigs.py)."""
+        ws = self.workspaces.get(doc_id)
+        if not ws:
+            return []
+        updates = ws.check_links([{**f, "original": f.get("journalCopy") or f.get("original")} for f in figures])
+        stale = journalfigs.stale_copies([f for f in figures if f.get("journalCopy")])
+        return updates + [{"relabel": True, "id": i} for i in stale]
+
+    # Figures from mosaic in the journal's look (journalfigs.py): the journal's copy of each figure's
+    # mosaic document, its panel labels as the journal draws them, saved beside it
+    def figure_alts(self, items: list) -> list:
+        """Alt text from each figure's file (figalt.py: mosaic's description of its page), for those
+        with one: [{"id", "alt"}]. items: [{"id", "original", "page"}]."""
+        from .. import figalt
+        out = []
+        for it in items or []:
+            try:
+                text = figalt.alt_texts(str(it.get("original") or "")).get(int(it.get("page") or 1), "")
+            except Exception:   # noqa: BLE001 (no alt text from it, that's all)
+                text = ""
+            if text:
+                out.append({"id": it.get("id"), "alt": text})
+        return out
+
+    def figure_panels(self, doc_id: str, items: list) -> list:
+        """The panels each figure's file prints (panels.py: mosaic's labels, a PDF's text, a picture
+        read by the Mac): [{"id", "panels": [{panel, sub}] or None, "source", "ask"}]. items: [{"id",
+        "original", "page", "asset"}]."""
+        from .. import panels
+        ws = self.workspaces.get(doc_id)
+        out = []
+        for it in items or []:
+            asset = os.path.join(ws.assets, str(it.get("asset") or "")) if ws and it.get("asset") else None
+            try:
+                got = panels.figure_panels(str(it.get("original") or "") or None, asset, int(it.get("page") or 1))
+            except Exception:   # noqa: BLE001 (its panels unknown: the legend is left as it is)
+                got = {"panels": None, "source": None, "ask": False}
+            out.append({"id": it.get("id"), **got})
+        return out
+
+    def open_in_mosaic(self, original: str) -> bool:
+        """A figure's mosaic document (the one beside the file it was exported as) opened in
+        mosaic, to make the figure again at another journal's size."""
+        source = journalfigs.source_of(original)
+        if not source or not os.path.isfile(source):
+            raise ValueError("There's no mosaic document beside this figure's file.")
+        from .._labapp import platform
+        if not platform.open_path(source):
+            raise ValueError("The mosaic document couldn't be opened.")
+        return True
+
+    def figure_sources(self, originals: list) -> list:
+        """The mosaic document each figure file was exported from (beside it), or None."""
+        return [journalfigs.source_of(o) for o in originals]
+
+    def journal_label_states(self, figures: list, key: str) -> dict:
+        """For Check for Submission: whether each figure from mosaic needs the journal's copy, and
+        that copy's state (journalfigs.label_states)."""
+        name = journals.mosaic_name(key)
+        return journalfigs.label_states(figures, key, name) if name else {"mosaic": True, "figures": []}
+
+    def relabel_figures_start(self, doc_id: str, figures: list, key: str) -> dict:
+        """The figures ({"id", "asset", "original", "page", "journalCopy"}) as they should show in the
+        journal, in the background (export_status reports how far it has got): from the journal's
+        copy of their mosaic document, made where needed, or from their own file (a journal mosaic
+        doesn't know: a house template, a thesis). Its result: {"updates": [{"id", "asset", "width",
+        "height", "crop_top", "crop_bottom", "journalCopy"}], "made", "notes"}."""
+        job = uuid.uuid4().hex[:12]
+        entry = {"progress": exporting.Progress(), "done": False, "result": None, "error": None, "cancelled": False}
+        self.jobs[job] = entry
+        ws = self.workspace(doc_id)
+        name = journals.mosaic_name(key)
+
+        def work():
+            try:
+                if name:
+                    res = journalfigs.prepare(figures, key, name, entry["progress"])
+                else:
+                    res = {"figures": [{"id": f.get("id"), "show": f.get("original"), "journalCopy": ""}
+                                       for f in figures if f.get("journalCopy")], "made": [], "notes": []}
+                current = {f.get("id"): f for f in figures}
+                updates = []
+                for f in res["figures"]:
+                    cur = current.get(f["id"]) or {}
+                    if not f.get("show") or not os.path.isfile(f["show"]):
+                        continue
+                    info = ws.add_figure(f["show"], int(cur.get("page") or 1))
+                    if info["asset"] != cur.get("asset") or f["journalCopy"] != (cur.get("journalCopy") or ""):
+                        updates.append({"id": f["id"], "journalCopy": f["journalCopy"], **info})
+                entry["result"] = {"updates": updates, "made": res["made"], "notes": res["notes"]}
+            except exporting.Cancelled:
+                entry["cancelled"] = True
+            except Exception as exc:   # noqa: BLE001 (said in the editor)
+                entry["error"] = str(exc) or exc.__class__.__name__
+            finally:
+                entry["done"] = True
+        threading.Thread(target=work, daemon=True).start()
+        return {"job": job, "path": ""}
+
+    # 5. Citations
+    # Zotero and Paperpile kept in step (libsync.py): each gets the papers it lacks, nothing removed
+    def library_compare(self) -> dict:
+        """What References ▸ Sync Zotero and Paperpile would do: how many papers each lacks, a few of
+        their titles, and where Zotero would put the ones it gets."""
+        zotero = self.citations.zotero_status()
+        out = {"zotero": zotero, "paperpile": bool((self.prefs_get().get("paperpile_url") or "").strip())}
+        if zotero != "connected" or not out["paperpile"]:
+            return out
+        pp = self.citations._paperpile_items(force=True)
+        if self.citations.paperpile.get("error"):
+            return {**out, "paperpileError": self.citations.paperpile["error"]}
+        d = libsync.compare(pp, self.citations.zotero_items())
+
+        def name(it):
+            who = ((it.get("author") or [{}])[0].get("family") or "").strip()
+            return " ".join(x for x in (who, libsync._year(it), "·", (it.get("title") or "")[:90]) if x)
+        return {**out, "both": d["both"], "toZotero": len(d["to_zotero"]), "toPaperpile": len(d["to_paperpile"]),
+                "skipped": d["skipped"], "target": libsync.zotero_target(),
+                "someToZotero": [name(i) for i in d["to_zotero"][:4]], "someToPaperpile": [name(i) for i in d["to_paperpile"][:4]]}
+
+    def library_sync_start(self, path: str | None = None) -> dict | None:
+        """Sync: the file for Paperpile first (asking where, if it lacks any papers), then the papers
+        Zotero lacks into Zotero, in the background; export_status reports how far it has got."""
+        import datetime
+        pp = self.citations._paperpile_items(force=True)
+        d = libsync.compare(pp, self.citations.zotero_items())
+        if d["to_paperpile"] and not path:
+            path = self._dialog_save(f"For Paperpile, from Zotero ({datetime.date.today().isoformat()}).bib", ("BibTeX (*.bib)",))
+            if not path:
+                return None
+        entries = libsync.bibtex_entries(self.citations.paperpile.get("text") or "")
+        to_add = [entries[i["id"]] for i in d["to_zotero"] if i.get("id") in entries]
+        job = uuid.uuid4().hex[:12]
+        entry = {"progress": exporting.Progress(), "done": False, "result": None, "error": None, "cancelled": False}
+        self.jobs[job] = entry
+
+        def work():
+            prog = entry["progress"]
+            result = {"both": d["both"], "addedToZotero": 0, "failed": [], "file": None, "toPaperpile": len(d["to_paperpile"]),
+                      "target": libsync.zotero_target(), "notFound": len(d["to_zotero"]) - len(to_add)}
+            try:
+                if d["to_paperpile"] and path:
+                    prog.begin("Writing the file for Paperpile", 0.0, 0.1)
+                    text = libsync.zotero_bibtex(self.citations._zotero_text, [i["_zotero_key"] for i in d["to_paperpile"]])
+                    with open(path + ".tmp", "w", encoding="utf-8") as fh:
+                        fh.write(text)
+                    os.replace(path + ".tmp", path)
+                    result["file"] = path
+                if to_add:
+                    prog.begin("Adding papers to Zotero", 0.1, 1.0)
+                    got = libsync.add_to_zotero(to_add, prog)
+                    result.update(addedToZotero=got["added"], failed=got["failed"])
+                entry["result"] = result
+            except exporting.Cancelled:
+                entry["cancelled"] = True
+                entry["result"] = None
+            except Exception as exc:   # noqa: BLE001 (shown in the panel)
+                entry["error"] = str(exc) or exc.__class__.__name__
+            finally:
+                entry["done"] = True
+        threading.Thread(target=work, daemon=True).start()
+        return {"job": job, "path": path, "toZotero": len(to_add), "toPaperpile": len(d["to_paperpile"])}
+
+    def citations_refresh(self) -> dict:
+        """References ▸ Sources ▸ Update Now: the BibTeX link downloaded again, now."""
+        return self.citations.refresh()
+
+    def citations_search(self, query: str) -> list:
+        return self.citations.search(query)
+
+    def citations_status(self) -> dict:
+        return self.citations.status()
+
+    def add_bib_file(self) -> dict:
+        path = self._dialog_open(("BibTeX files (*.bib)",))
+        if path:
+            files = [p for p in self.prefs_get().get("bib_files", []) if p != path] + [path]
+            self.prefs_set({"bib_files": files})
+        return self.citations.status()
+
+    # Journals of your own (myjournals.py; Layout ▸ Journal ▸ My Journals…): one list with mosaic's,
+    # each with prose's own part (page, reference style, sections, limits, LaTeX)
+    def _my_journals_now(self, **more) -> dict:
+        from .. import myjournals
+        from ..journalcreate import summary
+        mine = [{**e, "key": myjournals.key_of(e), "manuscript": myjournals.manuscript_of(e),
+                 "layout": summary(((myjournals.journal_of(e).get("word") or {}).get("layout")))}   # (the Word layout measured)
+                for e in myjournals.entries()]
+        return {"mine": mine, "journals": journals.refresh_user(), **more}
+
+    def my_journals(self) -> dict:
+        try:
+            return self._my_journals_now()
+        except ValueError:   # (one whose part prose can't read: listed by the others' rules)
+            from .. import myjournals
+            return {"mine": [{**e, "key": myjournals.key_of(e), "manuscript": myjournals.clean_manuscript(None)}
+                             for e in myjournals.entries()], "journals": journals.refresh_user()}
+
+    def my_journal_save(self, entry: dict, csl_file: str | None = None, latex_source: str | None = None, again: bool = False) -> dict:
+        """Keep a journal of your own (ValueError says what's wrong with it). With its publisher's
+        LaTeX files, a sample is set in them straight away: "tried" says how that went."""
+        from .. import myjournals
+        got = myjournals.save(entry, csl_file or None, latex_source or None, bool(again))
+        return self._my_journals_now(key=got["key"], tried=got["tried"], notes=got["notes"])
+
+    def my_journal_delete(self, ident: str) -> dict:
+        from .. import myjournals
+        myjournals.delete(ident)
+        return self._my_journals_now()
+
+    def my_journal_choose(self, what: str) -> str | None:
+        """A file for the form: the journal's reference style ("csl"), or its publisher's LaTeX
+        package or class ("latex")."""
+        types = {"csl": ("Reference style (*.csl)",), "latex": ("LaTeX package or class (*.zip;*.cls)", "All files (*.*)")}[what]
+        return self._dialog_open(types)
+
+    # Making one easily (journalcreate.py): from its reference style, from its author guidelines, and
+    # its Word layout measured from the publisher's class
+    def journal_styles_find(self, query: str) -> list:
+        from .. import journalcreate
+        return journalcreate.find_styles(query)
+
+    def journal_style_start(self, name: str) -> dict:
+        from .. import journalcreate
+        return journalcreate.start_from_style(name)
+
+    def journal_draft(self, ident: str) -> dict:
+        from .. import journalcreate
+        return journalcreate.journal_draft(ident)
+
+    def journal_guidelines_choose(self) -> str | None:
+        """A guidelines page or PDF saved from the browser."""
+        return self._dialog_open(("Saved page or PDF (*.html;*.htm;*.pdf;*.txt;*.webarchive)", "All files (*.*)"))
+
+    def journal_guidelines_read(self, source: str) -> dict:
+        """The guidelines read by prose's rules (a web address is read now, as the person asked)."""
+        from .. import journalcreate
+        return journalcreate.read_guidelines(source)
+
+    def journal_guidelines_apply(self, draft: dict | None, accepted: list, source: str = "") -> dict:
+        from .. import journalcreate
+        return journalcreate.apply_guidelines(draft, accepted, source)
+
+    def my_journal_measure_check(self, ident: str) -> dict:
+        from .. import journalcreate
+        return journalcreate.can_measure(ident)
+
+    def my_journal_measure_start(self, ident: str) -> dict:
+        """Measure a journal of your own's Word layout from its publisher's class, in the background:
+        export_status follows it, export_cancel stops it; its result {"name", "class", "summary"}."""
+        from .. import journalcreate
+        return self._background(lambda progress: journalcreate.measure_layout(ident, progress))
+
+    def my_journal_export(self, ident: str, name: str) -> str | None:
+        """A journal as one file to pass on (its publisher's LaTeX files stay out)."""
+        from .. import myjournals
+        path = self._dialog_save(f"{name}.prosejournal", ("prose journal (*.prosejournal)",))
+        if not path:
+            return None
+        return myjournals.export(ident, path if path.endswith(".prosejournal") else path + ".prosejournal")
+
+    def my_journal_import(self) -> dict | None:
+        from .. import myjournals
+        path = self._dialog_open(("prose journal (*.prosejournal)", "All files (*.*)"))
+        if not path:
+            return None
+        got = myjournals.import_(path)
+        return self._my_journals_now(key=got["key"], notes=got["notes"])
+
+    # The library of shared journals (journallibrary.py): a GitHub repository, a folder or a web address
+    def _library(self) -> str:
+        from .. import journallibrary
+        return str(self.prefs_get().get("journal_library") or journallibrary.DEFAULT)
+
+    def journal_library(self) -> dict:
+        """{"source", "where", "journals": [...]}; "error" in place of the journals when it can't be read."""
+        from .. import journallibrary
+        source = self._library()
+        try:
+            return {"source": source, "where": journallibrary.describe(source), "journals": journallibrary.listing(source)}
+        except ValueError as exc:
+            return {"source": source, "where": source, "journals": [], "error": str(exc)}
+
+    def journal_library_add(self, ident: str) -> dict:
+        from .. import journallibrary
+        got = journallibrary.add(self._library(), ident)
+        return self._my_journals_now(key=got["key"], notes=got["notes"])
+
+    def journal_library_share(self, ident: str) -> dict:
+        from .. import journallibrary
+        return journallibrary.share(self._library(), ident)
+
+    def journal_library_set(self, source: str | None = None, choose: bool = False) -> dict:
+        """The library changed: to what's typed (github:owner/repository, a folder, an https
+        address; empty: prose's own), or to a folder chosen in the folder box."""
+        import webview
+
+        from .. import journallibrary
+        if choose:
+            res = self.window.create_file_dialog(webview.FileDialog.FOLDER)
+            if not res:
+                return self.journal_library()
+            source = res[0]
+        source = (source or "").strip()
+        if source:
+            journallibrary.kind_of(source)   # (says what's wrong with it)
+        self.prefs_set({"journal_library": source or None})
+        return self.journal_library()
+
+    # Find a Journal… (journallibrary.find): built-in journals, your own and the library's; a
+    # library journal fetched the first time it's chosen, from the cache prose and mosaic share after
+    def _library_offline(self) -> bool:
+        """A scratch prose (PROSE_HOME: tests, the self-test) never reads a GitHub library: only a
+        folder or web address set for it."""
+        return bool(os.environ.get("PROSE_HOME") or os.environ.get("PROSE_SMOKE") or os.environ.get("PROSE_LIBRARY_OFF")) and kind_of_safe(self._library()) == "github"
+
+    def _library_read(self, force: bool = False) -> dict:
+        from .. import journallibrary
+        if self._library_offline():
+            return {"read": False, "offline": True, "message": "", "updated": []}
+        return journallibrary.refresh(self._library(), force=force)
+
+    def find_journals(self, query: str = "", refresh: bool = False) -> dict:
+        """{"results": [...] (journallibrary.find), "offline": the library couldn't be read just now,
+        "where": the library, in words}."""
+        from .. import journallibrary
+        source = self._library()
+        read = {"offline": False}
+        if refresh:
+            try:
+                read = self._library_read()
+            except ValueError as exc:
+                read = {"offline": True, "message": str(exc)}
+        return {"results": journallibrary.find(source, str(query or "")), "offline": bool(read.get("offline")),
+                "where": journallibrary.describe(source)}
+
+    def use_library_journal(self, ident: str, version: str | None = None) -> dict:
+        """A journal from the library made ready to use (fetched the first time): {"key", "name",
+        "version", "update", "badge", "notes", "journals": every journal, for the lists}. A sentence
+        (ValueError) when it can't be had: offline the first time, or the library refused it."""
+        from .. import journallibrary
+        got = journallibrary.use(self._library(), str(ident), version or None)
+        return {**got, "journals": journals.public()}
+
+    def document_journal(self, ident: str, version: str | None = None) -> dict:
+        """A document set for a journal this computer doesn't list yet, as it opens: fetched from the
+        library when it can be ({"key", "version", "update", "journals"}), else {"key": None,
+        "missing": a sentence for the bar}."""
+        from .. import journallibrary
+        try:
+            got = journallibrary.resolve_document(self._library(), str(ident), version or None,
+                                                  online=not self._library_offline())
+        except ValueError as exc:
+            return {"key": None, "missing": str(exc)}
+        return {**got, "journals": journals.public() if got["key"] else None}
+
+    def my_journal_folder(self, ident: str) -> bool:
+        """A journal's folder shown (its wrapper, journal.latex, is a text file you may edit)."""
+        from .. import myjournals
+        d = myjournals.folder(ident)
+        wrap = os.path.join(d, "journal.latex")
+        self.reveal(wrap if os.path.isfile(wrap) else d)
+        return True
+
+    # The publisher's LaTeX files a journal's template needs, which prose doesn't include
+    # (templatefiles.py): got the first time a LaTeX export needs them, and kept on this computer
+    def template_files(self, key: str) -> dict:
+        from .. import templatefiles
+        return templatefiles.status(key)
+
+    def template_files_download(self, key: str) -> dict:
+        """From the publisher's own site (where it lets programs download)."""
+        from .. import templatefiles
+        return templatefiles.download(key)
+
+    def template_files_choose(self, key: str) -> dict | None:
+        """From the publisher's package the person downloaded: a .zip, or one of the files."""
+        from .. import templatefiles
+        path = self._dialog_open(("Publisher's package or file (*.zip;*.cls;*.bst;*.sty)", "All files (*.*)"))
+        return templatefiles.install_from(key, path) if path else None
+
+    # 6. Exports
+    def _export_path(self, kind: str, name: str, path: str | None) -> str | None:
+        """Where an export goes: asked with the save box, unless given."""
+        ext, label = {"pdf": (".pdf", "PDF (*.pdf)"), "docx": (".docx", "Word document (*.docx)"),
+                      "latex": (".zip", "LaTeX package (*.zip)")}[kind]
+        suffix = " (LaTeX)" if kind == "latex" else ""
+        path = path or self._dialog_save(f"{name or 'Untitled'}{suffix}{ext}", (label,))
+        if not path:
+            return None
+        return path if path.endswith(ext) else path + ext
+
+    def _export_now(self, doc_id: str, kind: str, pandoc: dict, settings: dict, references: list, path: str,
+                    progress=None, supplement: dict | None = None, stamp: str | None = None) -> dict:
+        """An export, made in a private folder (exporting.Staging): the file, its version stamp (a
+        Word file) and its Supplementary Information (beside it, or in the LaTeX zip), each put in
+        place only when all of it is finished, so nothing half-made or temporary shows beside it
+        and Cancel or a failure leaves nothing there."""
+        ws = self.workspace(doc_id)
+        progress = progress or exporting.Progress()
+        what = {"pdf": "PDF", "docx": "Word file", "latex": "LaTeX package"}[kind]
+        info: dict = {}
+        exporting.sweep_export_leftovers(os.path.dirname(os.path.abspath(path)))
+        with exporting.Staging(ws) as stage:
+            work = stage.path(path)
+            main = progress.within(0.0, 0.75 if supplement else 0.97)
+            if kind == "pdf":
+                info = exporting.export_pdf(ws, pandoc, settings, references, work, progress=main) or {}
+            elif kind == "docx":
+                exporting.export_docx(ws, pandoc, settings, references, work, progress=main)
+                if stamp:   # (the version it was made from: Review ▸ Combine compares with it)
+                    exporting.word_stamp(work, stamp)
+            else:
+                info = exporting.export_latex(ws, pandoc, settings, references, work, progress=main)
+            supp = None
+            if supplement:   # (the Supplementary Information: a file of its own beside it, or in the LaTeX zip)
+                supp = exporting.export_supplement(ws, kind, supplement, settings, references, work, progress.within(0.75, 0.97))
+            progress.begin(f"Saving the {what}", 0.97, 1.0)
+            if getattr(self, "_selftest_hold", 0):   # (the self-test: an export that takes a while to finish)
+                end = time.monotonic() + self._selftest_hold
+                while time.monotonic() < end:
+                    progress.check()
+                    time.sleep(0.05)
+            progress.check()
+            exporting.place(work, path)
+            if supp and supp != work:
+                final = os.path.join(os.path.dirname(path), os.path.basename(supp))
+                exporting.place(supp, final)
+                info["supplement"] = final
+            elif supp:
+                info["supplement"] = path
+        progress.part(1)
+        return {"path": path, **info}
+
+    def export(self, doc_id: str, kind: str, pandoc: dict, settings: dict, references: list, name: str,
+               path: str | None = None) -> dict | None:
+        """An export in one call (no panel): asks where, exports, returns {"path", ...}."""
+        path = self._export_path(kind, name, path)
+        return self._export_now(doc_id, kind, pandoc, settings, references, path) if path else None
+
+    # Exports with the panel: where to (the save box) first, then the export runs in the background
+    # while the panel asks how far it has got (export_status) and can stop it (export_cancel)
+    def export_start(self, doc_id: str, kind: str, pandoc: dict, settings: dict, references: list, name: str,
+                     path: str | None = None, supplement: dict | None = None, stamp: str | None = None) -> dict | None:
+        path = self._export_path(kind, name, path)
+        if not path:
+            return None
+        job = uuid.uuid4().hex[:12]
+        entry = {"progress": exporting.Progress(), "done": False, "result": None, "error": None, "cancelled": False}
+        self.jobs[job] = entry
+
+        def work():
+            # (made privately and put in place whole, the stamp in it: stopped part-way, nothing is
+            # left beside it; "done" only once it's there: _export_now)
+            try:
+                entry["result"] = self._export_now(doc_id, kind, pandoc, settings, references, path, entry["progress"],
+                                                   supplement, stamp if kind == "docx" else None)
+            except exporting.Cancelled:
+                entry["cancelled"] = True
+            except Exception as exc:   # noqa: BLE001 (shown in the panel)
+                entry["error"] = str(exc) or exc.__class__.__name__
+            finally:
+                entry["done"] = True
+        threading.Thread(target=work, daemon=True).start()
+        return {"job": job, "path": path}
+
+    def submission_package_start(self, doc_id: str, variants: dict, settings: dict, references: list, name: str,
+                                 doc_path: str | None, plan: dict, folder: str | None = None) -> dict | None:
+        """The Submission Package (exporting.submission_package) in the background, as an export is:
+        a folder "<name> – <Journal> submission (first submission)" beside the document (asked where
+        when it hasn't been saved), numbered rather than writing over one already there."""
+        stage = "first submission" if plan.get("stage") == "first" else "revision"
+        base = f"{name or 'Untitled'} – {plan.get('journal', 'Journal')} submission ({stage})"
+        if not folder:
+            if doc_path:
+                parent = os.path.dirname(doc_path)
+            else:
+                chosen = self._dialog_save(base, ("Folder",))
+                if not chosen:
+                    return None
+                parent, base = os.path.dirname(chosen), os.path.basename(chosen)
+            folder = os.path.join(parent, base)
+            k = 2
+            while os.path.exists(folder):
+                folder = os.path.join(parent, f"{base} {k}")
+                k += 1
+        job = uuid.uuid4().hex[:12]
+        entry = {"progress": exporting.Progress(), "done": False, "result": None, "error": None, "cancelled": False}
+        self.jobs[job] = entry
+        ws = self.workspace(doc_id)
+
+        def work():
+            try:
+                entry["result"] = exporting.submission_package(ws, variants, settings, references, folder, plan, entry["progress"])
+            except exporting.Cancelled:
+                entry["cancelled"] = True
+            except Exception as exc:   # noqa: BLE001 (shown in the panel)
+                entry["error"] = str(exc) or exc.__class__.__name__
+            finally:
+                entry["done"] = True
+        threading.Thread(target=work, daemon=True).start()
+        return {"job": job, "path": folder}
+
+    def export_status(self, job: str) -> dict:
+        """How far an export has got: {"done", "fraction", "step"}, and once done "result",
+        "error" or "cancelled"."""
+        entry = self.jobs.get(job)
+        if entry is None:
+            return {"done": True, "error": "That export isn't running any more."}
+        p = entry["progress"]
+        done = entry["done"]
+        if done:
+            self.jobs.pop(job, None)
+        # (100% only once it's finished and in place: until then the bar stops short of the end)
+        return {"done": done, "fraction": round(1.0 if done and entry["result"] else min(0.99, p.shown()), 4), "step": p.step,
+                "result": entry["result"], "error": entry["error"], "cancelled": entry["cancelled"]}
+
+    def export_cancel(self, job: str) -> bool:
+        entry = self.jobs.get(job)
+        if entry is not None:
+            entry["progress"].cancel()
+        return True
+
+    # 7. The self-test's helpers (PROSE_SMOKE=1): a scratch folder, a figure and a Word file
+    def selftest_view_moved(self, saved: dict) -> dict:
+        """The view prefs saved as `saved` would open as (nothing read or written)"""
+        view = json.loads(json.dumps(DEFAULT_PREFS["view"]))
+        view.update(saved)
+        return _view_moved(view, saved)
+
+    def selftest_mac_writing(self) -> dict:
+        """The Mac's own writing help in the calling window now: {"proofreading": bool, WebKit's
+        typing settings: bool}; {} off the Mac (macwriting.py)."""
+        if sys.platform != "darwin" or self.window is None:
+            return {}
+        from . import macwriting
+        return macwriting.state(self.window)
+
+    def selftest_dir(self) -> str:
+        from ..constants import CACHE_DIR
+        path = os.path.join(CACHE_DIR, f"selftest-{os.getpid()}")
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def selftest_guidelines_page(self, html: str) -> str:
+        """An author-guidelines page (its HTML) saved in the scratch folder, as one saved from a browser."""
+        path = os.path.join(self.selftest_dir(), "guidelines.html")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(f"<html><body>{html}</body></html>")
+        return path
+
+    def selftest_import_journal(self, text: str) -> dict:
+        """A journal file (its text) saved in the scratch folder and imported, as My Journals ▸
+        Import… does with the file chosen."""
+        from .. import myjournals
+        path = os.path.join(self.selftest_dir(), "selftest.prosejournal")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        got = myjournals.import_(path)
+        return self._my_journals_now(key=got["key"], notes=got["notes"])
+
+    def selftest_journal_library(self, on: bool = True) -> dict:
+        """A journal library in the scratch folder (Tree Genetics & Genomes, Community), set as the
+        library (on), or the library setting put back (off). {"source"}"""
+        from .._labapp import fakelibrary
+        if not os.environ.get("PROSE_HOME"):
+            raise PermissionError("only in a scratch prose (PROSE_HOME)")
+        if not on:   # (the setting back, and what it fetched gone from the scratch cache)
+            from .. import journallibrary
+            self.prefs_set({"journal_library": None})
+            cache = journallibrary.cache() or ""
+            folder = os.path.join(cache, "journals")
+            for name in os.listdir(folder) if os.path.isdir(folder) else []:
+                if name.startswith("tree_genetics_genomes@"):
+                    os.remove(os.path.join(folder, name))
+                    shutil.rmtree(journallibrary.folder("tree_genetics_genomes", name.split("@")[1][:-5]), ignore_errors=True)
+            if os.path.isfile(os.path.join(cache, "index.json")):
+                os.remove(os.path.join(cache, "index.json"))
+            return {"source": None, "journals": journals.refresh_user()}
+        folder = os.path.join(self.selftest_dir(), "journal-library")
+        shutil.rmtree(folder, ignore_errors=True)   # (the self-test's own scratch folder)
+        fakelibrary.make(folder)
+        self.prefs_set({"journal_library": folder})
+        return {"source": folder}
+
+    def selftest_click(self, x: float, y: float, command: bool = False, clicks: int = 1,
+                       to_x: float | None = None, to_y: float | None = None, shift: bool = False, held: bool = False) -> dict:
+        """The self-test's real click (on a Mac): a press and release at (x, y), CSS pixels from the
+        window's page's top left, handed to WebKit as AppKit hands it a click, so WebKit's own
+        handling runs (its selection, then the page's mousedown, mouseup and click), not events made
+        in JavaScript. command: ⌘ held; shift: ⇧ held; clicks: the click's count (2: a double-click's
+        second click). With to_x, to_y: a drag, pressed at (x, y) and moved in steps to (to_x, to_y)
+        before the release. held: ⌘ already down (selftest_keys), not pressed for this click. Nothing
+        reaches the screen's pointer or other apps."""
+        if sys.platform != "darwin":
+            raise RuntimeError("a real click is made on a Mac only")
+        import AppKit
+        from webview.platforms.cocoa import BrowserView
+
+        from .._labapp.mac import on_main
+        inst = BrowserView.instances[self.window.uid]
+
+        def go():
+            wv = inst.webview
+            h = wv.frame().size.height
+            at = lambda cx, cy: wv.convertPoint_toView_(AppKit.NSMakePoint(cx, cy if wv.isFlipped() else h - cy), None)   # noqa: E731
+            p = at(x, y)
+            flags = (AppKit.NSEventModifierFlagCommand if command else 0) | (AppKit.NSEventModifierFlagShift if shift else 0)
+            down, up, drag = AppKit.NSEventTypeLeftMouseDown, AppKit.NSEventTypeLeftMouseUp, AppKit.NSEventTypeLeftMouseDragged
+            steps = [(down, p)]
+            if to_x is not None and to_y is not None:
+                steps += [(drag, at(x + (to_x - x) * i / 8, y + (to_y - y) * i / 8)) for i in range(1, 9)]
+                steps.append((up, at(to_x, to_y)))
+            else:
+                steps.append((up, p))
+            # (⌘ pressed before the click and let go after it, as a person does: the page sees it go down)
+            if command and not held:
+                self._selftest_flags(wv, inst, AppKit.NSEventModifierFlagCommand)
+            for kind, where in steps:
+                ev = AppKit.NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_(
+                    kind, where, flags, AppKit.NSProcessInfo.processInfo().systemUptime(), inst.window.windowNumber(), None, 0, int(clicks),
+                    0.0 if kind == up else 1.0)
+                {down: wv.mouseDown_, up: wv.mouseUp_, drag: wv.mouseDragged_}[kind](ev)
+            if command and not held:
+                self._selftest_flags(wv, inst, 0)
+            self._selftest_pointer_away(wv, inst)
+            return {"x": p.x, "y": p.y}
+        return on_main(go)
+
+    @staticmethod
+    def _selftest_pointer_away(wv, inst) -> None:
+        """After a self-test click, WebKit's idea of the pointer taken off the page, as no real pointer
+        is there (on the main thread). WebKit keeps the last click's spot as the pointer's, and
+        whenever the page changes under it, it tells what is there now that the pointer came over
+        it: a context menu later opened over that spot took it for the pointer moving onto another
+        item and shut its Synonyms submenu. A move to a spot off the page and the pointer leaving,
+        through WebKit's own testing calls (a window that isn't in front ignores real moves)."""
+        import AppKit
+        away = wv.convertPoint_toView_(AppKit.NSMakePoint(-10000, -10000), None)
+        now = AppKit.NSProcessInfo.processInfo().systemUptime()
+        try:
+            wv._simulateMouseMove_(AppKit.NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure_(
+                AppKit.NSEventTypeMouseMoved, away, 0, now, inst.window.windowNumber(), None, 0, 0, 0.0))
+            wv._simulateMouseExit_(AppKit.NSEvent.enterExitEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_trackingNumber_userData_(
+                AppKit.NSEventTypeMouseExited, away, 0, now, inst.window.windowNumber(), None, 0, 0, None))
+        except AttributeError:   # (a WebKit without them: the pointer stays where the click was)
+            pass
+
+    @staticmethod
+    def _selftest_flags(wv, inst, flags: int) -> None:
+        """The modifier keys held changing (⌘ pressed or let go), as AppKit tells a view."""
+        import AppKit
+        ev = AppKit.NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_(
+            AppKit.NSEventTypeFlagsChanged, AppKit.NSMakePoint(0, 0), flags, AppKit.NSProcessInfo.processInfo().systemUptime(),
+            inst.window.windowNumber(), None, "", "", False, 55)
+        wv.flagsChanged_(ev)
+
+    def selftest_keys(self, steps: list) -> bool:
+        """The self-test's real keys (on a Mac), handed to WebKit as AppKit hands them: each step
+        ["cmd", true/false] presses or lets go of ⌘; ["key", name] presses and lets go of a key
+        ("left", "right", "up", "down", "backspace" or one character) with ⌘ if it's held, a ⌘ key
+        going first to the web view as a key equivalent (⌘C: the page's keydown, then the copy)."""
+        if sys.platform != "darwin":
+            raise RuntimeError("real keys are made on a Mac only")
+        import AppKit
+        from webview.platforms.cocoa import BrowserView
+
+        from .._labapp.mac import on_main
+        inst = BrowserView.instances[self.window.uid]
+        named = {"left": ("\uf702", 123), "right": ("\uf703", 124), "up": ("\uf700", 126), "down": ("\uf701", 125),
+                 "backspace": ("\x7f", 51)}
+        arrows = AppKit.NSEventModifierFlagFunction | AppKit.NSEventModifierFlagNumericPad
+
+        def go():
+            wv, held = inst.webview, 0
+            for step in steps:
+                if step[0] == "cmd":
+                    held = AppKit.NSEventModifierFlagCommand if step[1] else 0
+                    self._selftest_flags(wv, inst, held)
+                    continue
+                chars, code = named.get(step[1], (step[1], 0))
+                flags = held | (arrows if step[1] in ("left", "right", "up", "down") else 0)
+                for kind in (AppKit.NSEventTypeKeyDown, AppKit.NSEventTypeKeyUp):
+                    ev = AppKit.NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode_(
+                        kind, AppKit.NSMakePoint(0, 0), flags, AppKit.NSProcessInfo.processInfo().systemUptime(), inst.window.windowNumber(),
+                        None, chars, chars, False, code)
+                    if kind == AppKit.NSEventTypeKeyDown and held:
+                        wv.performKeyEquivalent_(ev)
+                    elif kind == AppKit.NSEventTypeKeyDown:
+                        wv.keyDown_(ev)
+                    elif not held:   # (AppKit sends no key-up for a key typed with ⌘ held)
+                        wv.keyUp_(ev)
+            return True
+        return on_main(go)
+
+    def selftest_edit(self, action: str) -> bool:
+        """The self-test's Edit ▸ Copy, Cut or Paste, as the menu sends it: to the window's web view,
+        so WebKit's own copy (and its clipboard events) runs (on a Mac)."""
+        if sys.platform != "darwin" or action not in ("copy", "cut", "paste"):
+            raise RuntimeError("Edit ▸ Copy, Cut and Paste are sent this way on a Mac only")
+        from webview.platforms.cocoa import BrowserView
+
+        from .._labapp.mac import on_main
+        inst = BrowserView.instances[self.window.uid]
+        on_main(lambda: getattr(inst.webview, f"{action}_")(None))
+        return True
+
+    def selftest_clipboard(self, op: str):
+        """The self-test's look at the Mac's clipboard: "save" keeps what's on it, "restore" puts that
+        back (the self-test copies for real: whatever was copied before stays), "read" gives its
+        types, HTML and plain text."""
+        if sys.platform != "darwin":
+            raise RuntimeError("the Mac's clipboard only")
+        import AppKit
+
+        from .._labapp.mac import on_main
+
+        def go():
+            pb = AppKit.NSPasteboard.generalPasteboard()
+            if op == "save":
+                self._clip_saved = [{str(t): it.dataForType_(t) for t in it.types()} for it in pb.pasteboardItems() or []]
+                return True
+            if op == "restore":
+                saved = getattr(self, "_clip_saved", None)
+                if saved is None:
+                    return False
+                pb.clearContents()
+                items = []
+                for d in saved:
+                    it = AppKit.NSPasteboardItem.alloc().init()
+                    for t, v in d.items():
+                        if v is not None:
+                            it.setData_forType_(v, t)
+                    items.append(it)
+                if items:
+                    pb.writeObjects_(items)
+                self._clip_saved = None
+                return True
+            data = pb.dataForType_("public.html")
+            return {"types": [str(t) for t in pb.types() or []], "html": bytes(data).decode("utf-8", "replace") if data is not None else None,
+                    "text": pb.stringForType_("public.utf8-plain-text")}
+        return on_main(go)
+
+    def selftest_figure(self, doc_id: str, space: bool = False, drawing_mm: float = 50) -> dict:
+        """A 120 x 80 mm figure; with space, its drawing fills only the top drawing_mm (50 mm).
+        Called again with another height, it is the same file re-exported."""
+        import typst
+        folder = self.selftest_dir()
+        src = os.path.join(folder, "figure.typ")
+        drawing = f"#rect(width: 100%, height: {float(drawing_mm)}mm, fill: luma(225))[Drawing]" if space else \
+            "#rect(width: 100%, height: 100%, fill: luma(225))[#align(center + horizon)[Self-test figure]]"
+        with open(src, "w") as fh:
+            fh.write(f'#set page(width: 120mm, height: 80mm, margin: 0pt)\n{drawing}')
+        pdf = os.path.join(folder, "figure-space.pdf" if space else "figure.pdf")
+        with open(pdf, "wb") as fh:
+            fh.write(typst.compile(src, format="pdf"))
+        return self.workspace(doc_id).add_figure(pdf)
+
+    def selftest_page_lines(self, doc_id: str, rev: int, index: int) -> dict:
+        """For the self-test: what's printed on a page of the pages' render `rev` (render.page_lines and
+        the figures' boxes), as shares of the page's width and height, to click on: {"lines": [{"text",
+        "col", "across", "x", "right" (its edges, in points), "fx", "fy"}] (the text's, in reading order), "boxes": [{"id", "fx", "fy"}]} (each at its middle)."""
+        from .. import pdf as _pdf
+        from ..render import page_lines
+        pm = self.workspace(doc_id).renderer.maps.get(rev)
+        if pm is None:
+            return {"lines": [], "boxes": []}
+        w, h = pm["sizes"][index]
+        boxes = [b for b in pm["boxes"] if b["page"] == index + 1]
+        chars = _pdf.chars(pm["pdf"], index + 1)
+        lines = page_lines(chars, pm["half"], boxes)
+        top, bottom, left = pm["margins"][:3]
+        lines = [ln for ln in lines if ln["bottom"] > top and ln["top"] < h - bottom]   # (not the running head or page number)
+        # (across: a line printed across the page's middle, one column there, halved by page_lines)
+        mid = pm["half"]
+        across = lambda ln: bool(mid) and any(abs(c[4] - mid) < 3 and ln["top"] <= c[5] <= ln["bottom"] and c[0].strip() for c in chars)   # noqa: E731
+        return {"lines": [{"text": ln["text"], "col": ln["col"], "across": across(ln), "x": ln["left"], "right": ln["right"], "fx": ((pm["half"] or 0) + 20 if ln["col"] else left + 20) / w,
+                           "fy": (ln["top"] + ln["bottom"]) / 2 / h} for ln in lines],
+                "boxes": [{"id": b["id"], "fx": (b["x"] + 30) / w, "fy": (b["top"] + b["bottom"]) / 2 / h} for b in boxes],
+                "textRight": w - pm["margins"][3]}
+
+    def selftest_unreadable_figure(self, doc_id: str) -> str:
+        """For the self-test: a figure file in the document that isn't a readable PDF (a damaged
+        download); its asset name."""
+        ws = self.workspace(doc_id)
+        name = "f" * 64 + ".pdf"
+        with open(os.path.join(ws.assets, name), "wb") as fh:
+            fh.write(b"%PDF-1.7\n% damaged: nothing more\n")
+        return name
+
+    def selftest_pdf_helper(self, stop: bool = False) -> int | None:
+        """For the self-test: the PDF helper's process id (prose/pdf.py); with stop, the helper is
+        killed (SIGKILL, as a crash inside PDFium would end it), whatever it's drawing."""
+        from .. import pdf
+        pid, proc = pdf.helper_pid(), pdf.HELPER.proc
+        if stop and proc is not None:
+            proc.kill()
+        return pid
+
+    def selftest_pdf_pages(self, n: int = 3) -> str:
+        """A PDF of n figures, one a page, as main figures printed together; each a different height."""
+        import typst
+        folder = self.selftest_dir()
+        src = os.path.join(folder, "pages.typ")
+        fills = ["rgb(214, 228, 206)", "rgb(206, 220, 238)", "rgb(238, 222, 206)", "luma(220)"]
+        with open(src, "w") as fh:
+            fh.write("\n".join(f'#page(width: 180mm, height: {90 + 15 * i}mm, margin: 0pt)[#rect(width: 100%, height: 70%, fill: {fills[i % 4]})'
+                               f'[#align(center + horizon)[#text(size: 28pt)[Figure {i + 1}]]]]' for i in range(n)))
+        pdf = os.path.join(folder, "main_figures.pdf")
+        with open(pdf, "wb") as fh:
+            fh.write(typst.compile(src, format="pdf"))
+        return pdf
+
+    def selftest_svg(self) -> str:
+        """An SVG figure, as R's svglite or mosaic would save one: 120 × 50 mm, a box and a label."""
+        out = os.path.join(self.selftest_dir(), "plot.svg")
+        with open(out, "w", encoding="utf-8") as fh:
+            fh.write('<svg xmlns="http://www.w3.org/2000/svg" width="120mm" height="50mm" viewBox="0 0 120 50">'
+                     '<rect x="5" y="5" width="110" height="40" fill="#cfe0f0" stroke="#336" stroke-width="0.5"/>'
+                     '<text x="60" y="28" font-size="6" text-anchor="middle" font-family="Helvetica">SVG figure</text></svg>')
+        return out
+
+    def selftest_panel_figure(self, letters: str = "abcd", name: str = "panels") -> str:
+        """A PDF figure with a bold 8 pt panel label at each panel's corner (as R or mosaic print
+        them) and plot text beside each: its path."""
+        import typst
+        folder = self.selftest_dir()
+        src = os.path.join(folder, f"{name}.typ")
+        with open(src, "w", encoding="utf-8") as fh:
+            fh.write('#set page(width: 180mm, height: 90mm, margin: 0pt)\n#set text(font: "Helvetica", size: 6pt)\n'
+                     + "".join(f'#place(top + left, dx: {2 + 90 * (i % 2)}mm, dy: {2 + 45 * (i // 2)}mm)[#text(size: 8pt, weight: "bold")[{c}]]\n'
+                               f'#place(top + left, dx: {8 + 90 * (i % 2)}mm, dy: {3 + 45 * (i // 2)}mm)[Height of the trees (cm)]\n'
+                               for i, c in enumerate(letters)))
+        pdf = os.path.join(folder, f"{name}.pdf")
+        with open(pdf, "wb") as fh:
+            fh.write(typst.compile(src, format="pdf"))
+        return pdf
+
+    def selftest_drop_docx(self) -> str:
+        """A Word file to drop on the window: a heading and a paragraph."""
+        out = os.path.join(self.selftest_dir(), "dropped.docx")
+        pandoc_io.run(["-f", "markdown", "-t", "docx", "-o", out], "# Dropped heading\n\nA paragraph from a dropped Word file.\n")
+        return out
+
+    def selftest_mosaic_figure(self, doc_id: str) -> dict:
+        """A figure exported from a mosaic document (two panels labelled a and b in Nature's look):
+        main_figures_v1.mff and .pdf in a folder of their own. {"skip": why} without mosaic."""
+        mosaic = journalfigs.find_mosaic()
+        if not mosaic:
+            return {"skip": "mosaic's command line (with --journal) isn't installed"}
+        folder = os.path.join(self.selftest_dir(), f"mosaic-{uuid.uuid4().hex[:6]}")
+        os.makedirs(folder)
+        src = os.path.join(folder, "main_figures_v1" + MOSAIC_EXT)
+        script = r"""
+import sys
+from mosaic import docfile, model
+from mosaic.assets import new_id
+from mosaic.journals import MM
+doc = model.new_document("Self-test")
+page = doc["pages"][0]
+page["name"], page["width"], page["height"] = "Figure 1", 180 * MM, 60 * MM
+page["preset"] = {"journal": "Nature", "type": "Double column"}
+page["alt"] = "Two panels, a green box and a blue one."
+items = []
+for k, (x, colour) in enumerate(((4, "#dbe8d0"), (94, "#d6e4f0"))):
+    items.append({"id": new_id("it"), "type": "shape", "name": "Panel", "geom": "rect", "frame": [(x + 4) * MM, 6 * MM, 78 * MM, 50 * MM],
+                  "rot": 0.0, "stroke": {"color": "#55606e", "width": 0.5}, "fill": {"color": colour, "opacity": 1.0}})
+    lab = model.text_item("ab"[k], x * MM, 1 * MM, size=8.0, bold=True, font="Helvetica")
+    lab["panel_label"] = True
+    items.append(lab)
+page["items"] = items
+docfile.save(doc, sys.argv[1])
+"""
+        env = journalfigs._env()
+        subprocess.run([tools.env_python(mosaic), "-c", script, src], check=True, capture_output=True, env=env, timeout=120, **tools.HIDDEN)
+        subprocess.run([mosaic, "export", src, "-f", "pdf"], check=True, capture_output=True, env=env, timeout=300, **tools.HIDDEN)
+        return self.workspace(doc_id).add_figure(os.path.splitext(src)[0] + ".pdf")
+
+    def selftest_orphan_recovery(self, doc_id: str) -> str:
+        """A copy of this document's recovery folder as if a prose that crashed had left it."""
+        src = recovery.folder(doc_id)
+        session = "selftest-" + uuid.uuid4().hex[:8]
+        shutil.copytree(src, recovery.folder(session), ignore=shutil.ignore_patterns("owner.lock"))
+        return session
+
+    def selftest_next_save(self, answer: str) -> bool:
+        """The next save box stood in for: it answers `answer` (a folder: the name it offered, in
+        that folder), only inside the self-test's own folder; selftest_last_offered says what it offered."""
+        if not os.path.abspath(answer).startswith(self.selftest_dir()):
+            return False
+        self._selftest_save = answer
+        return True
+
+    def selftest_last_offered(self) -> str:
+        return getattr(self, "_selftest_offered", "")
+
+    def selftest_exists(self, path: str) -> bool:
+        return os.path.isfile(path)
+
+    def selftest_text(self, path: str) -> str:
+        """A text file of the self-test's own, as written (Export References' file)."""
+        if not os.path.abspath(path).startswith(self.selftest_dir()) or not os.path.isfile(path):
+            return ""
+        with open(path, encoding="utf-8", newline="") as fh:
+            return fh.read()
+
+    def selftest_export_hold(self, seconds: float) -> bool:
+        """Exports wait this long before putting the finished file in place (0: not at all)."""
+        self._selftest_hold = float(seconds or 0)
+        return True
+
+    def selftest_list(self, folder: str) -> list:
+        """What a folder of the self-test's holds (none if it isn't there)."""
+        if not folder.startswith(self.selftest_dir()) or not os.path.isdir(folder):
+            return []
+        return sorted(os.listdir(folder))
+
+    def selftest_touch(self, path: str) -> bool:
+        if not path.startswith(self.selftest_dir()):
+            return False
+        open(path, "a").close()
+        return True
+
+    def selftest_recovery_exists(self, doc_id: str) -> bool:
+        return os.path.isfile(os.path.join(recovery.folder(doc_id), "copy.json"))
+
+    def selftest_paperpile_docx(self) -> dict:
+        """A Word file as Google Docs writes one with Paperpile's citations (text linked to
+        paperpile.com), a comment with a reply, an empty heading and a one-entry reference list;
+        and a .bib library with two Lindqvist et al. 2015 papers (to choose between), no Darwin, and
+        the rest once. {"docx", "bib"}."""
+        import zipfile
+        folder = self.selftest_dir()
+        docx, bib = os.path.join(folder, "from-google-docs.docx"), os.path.join(folder, "library.bib")
+        W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+        R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"'
+        run = lambda t: f'<w:r><w:t xml:space="preserve">{t}</w:t></w:r>'   # noqa: E731
+        link = lambda rid, t: f'<w:hyperlink r:id="{rid}">{run(t)}</w:hyperlink>'   # noqa: E731
+        heading = lambda t: f'<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>{run(t) if t else ""}</w:p>'   # noqa: E731
+        body = (heading("Introduction") + heading("")
+                + "<w:p>" + run("Leaf area ") + '<w:commentRangeStart w:id="0"/><w:commentRangeStart w:id="1"/>' + run("spreads")
+                + '<w:commentRangeEnd w:id="0"/><w:r><w:commentReference w:id="0"/></w:r><w:commentRangeEnd w:id="1"/>'
+                + '<w:r><w:commentReference w:id="1"/></w:r>' + run(" ") + link("L1", "(Lindqvist et al. 2015)") + run(" and widely ")
+                + link("L2", "(Lindqvist et al. 2015; Lindqvist et al. 2015; Okafor et al. 2020)") + run(".") + "</w:p>"
+                + "<w:p>" + run("Evolution ") + link("L3", "(Darwin, 1859)") + run(" and tissue culture ")
+                + link("L4", "(Klein 2019; Larkin and Scowcroft 1981)") + run(".") + "</w:p>"
+                + heading("References") + "<w:p>" + link("B1", "Klein, A. (2019). Growing sunflowers. Tree Journal.") + "</w:p>")
+        hyper = {"L1": "https://paperpile.com/c/DocA/AAAA", "L2": "https://paperpile.com/c/DocA/AAAA+BBBB+CCCC",
+                 "L3": "https://paperpile.com/c/DocA/DDDD", "L4": "https://paperpile.com/c/DocA/EEEE+FFFF",
+                 "B1": "http://paperpile.com/b/DocA/EEEE"}
+        rels = "".join(f'<Relationship Id="{k}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" '
+                       f'Target="{v}" TargetMode="External"/>' for k, v in hyper.items())
+        rels += ('<Relationship Id="C1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/>'
+                 '<Relationship Id="C2" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>'
+                 '<Relationship Id="S1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>')
+        ct = "application/vnd.openxmlformats-officedocument.wordprocessingml"
+        parts = {
+            "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+                '<Default Extension="xml" ContentType="application/xml"/>'
+                f'<Override PartName="/word/document.xml" ContentType="{ct}.document.main+xml"/>'
+                f'<Override PartName="/word/comments.xml" ContentType="{ct}.comments+xml"/>'
+                f'<Override PartName="/word/commentsExtended.xml" ContentType="{ct}.commentsExtended+xml"/>'
+                f'<Override PartName="/word/styles.xml" ContentType="{ct}.styles+xml"/></Types>',
+            "_rels/.rels": '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                '<Relationship Id="D" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+            "word/_rels/document.xml.rels": f'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{rels}</Relationships>',
+            "word/document.xml": f"<w:document {W} {R}><w:body>{body}</w:body></w:document>",
+            "word/styles.xml": f'<w:styles {W}><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/></w:style></w:styles>',
+            "word/comments.xml": f'<w:comments {W} xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml">'
+                '<w:comment w:id="0" w:author="Ada" w:date="2026-11-01T10:00:00Z"><w:p w14:paraId="00000001">' + run("Cite more here") + "</w:p></w:comment>"
+                '<w:comment w:id="1" w:author="Ben" w:date="2026-11-02T10:00:00Z"><w:p w14:paraId="00000002">' + run("Agreed, adding two") + "</w:p></w:comment></w:comments>",
+            "word/commentsExtended.xml": '<w15:commentsEx xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml">'
+                '<w15:commentEx w15:paraId="00000001" w15:done="0"/><w15:commentEx w15:paraId="00000002" w15:paraIdParent="00000001" w15:done="0"/></w15:commentsEx>',
+        }
+        with zipfile.ZipFile(docx, "w") as z:
+            for name, xml in parts.items():
+                z.writestr(name, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + xml)
+        with open(bib, "w", encoding="utf-8") as fh:
+            fh.write("@article{lindqvistA, author={Lindqvist, R. and Other, B. and Third, C.}, title={Leaf area in sunflower orchards}, journal={Plant Disease}, year={2015}}\n"
+                     "@article{lindqvistB, author={Lindqvist, R. and Fourth, D. and Fifth, E.}, title={Light quality and sunflower seedlings}, journal={Phytopathology}, year={2015}}\n"
+                     "@article{okafor2020, author={Okafor, D. and Other, B. and Third, C.}, title={Light and plant growth}, journal={Microbes}, year={2020}}\n"
+                     "@article{klein2019, author={Klein, A.}, title={Growing sunflowers}, journal={Tree Journal}, year={2019}}\n"
+                     "@article{larkin1981, author={Larkin, P. and Scowcroft, W.}, title={Somaclonal variation}, journal={Theor Appl Genet}, year={1981}}\n")
+        return {"docx": docx, "bib": bib}
+
+    def selftest_docx(self) -> str:
+        path = os.path.join(self.selftest_dir(), "imported.docx")
+        md = ('A [commented]{.comment-start id="3" author="Ada" date="2026-11-13T10:00:00Z"}phrase[]{.comment-end id="3"} '
+              'and [inserted words]{.insertion author="Ben" date="2026-11-13T11:00:00Z"} in a Word file.')
+        pandoc_io.run(["-f", "markdown", "-o", path], md)
+        return path
+
+    def selftest_coauthor(self, path: str, find: str, replace: str, name: str = "coauthor.docx") -> str:
+        """A co-author's copy of an exported Word file: one phrase changed (untracked, as an editor
+        would), the file's stamp kept, as Word keeps it. name: the copy's file name (several
+        co-authors' copies side by side)."""
+        md = pandoc_io.run(["-f", "docx", "-t", "markdown", path], "").decode("utf-8")
+        out = os.path.join(self.selftest_dir(), os.path.basename(name) or "coauthor.docx")
+        pandoc_io.run(["-f", "markdown", "-o", out], md.replace(find, replace, 1))
+        stamp = exporting.word_stamp_of(path)
+        if stamp:
+            exporting.word_stamp(out, stamp)
+        return out
+
+    def selftest_word_part(self, path: str, name: str) -> str:
+        """One part of a Word file (word/document.xml, a header…) as text, or "" if it hasn't it."""
+        import zipfile
+        try:
+            with zipfile.ZipFile(path) as z:
+                return z.read(name).decode("utf-8") if name in z.namelist() else ""
+        except (OSError, zipfile.BadZipFile):
+            return ""
+
+    def selftest_page_head(self, doc_id: str, journal_key: str, page: int = 1) -> str:
+        """The text in a typeset page's top margin (its running head), as the last render printed it."""
+        from .. import pdf as _pdf
+        from ..workspace import MM_PER_PT
+        r = self.workspace(doc_id).renderer
+        if not getattr(r, "pdf", None) or not getattr(r, "sizes", None) or page > len(r.sizes):
+            return ""
+        w, h = r.sizes[page - 1]
+        top = journals.journal(journal_key)["page"]["margin_mm"]["top"] / MM_PER_PT
+        return " ".join(_pdf.text_bounded(r.pdf, {page: (0, h - top, w, h)}).get(page, "").split())
+
+    # 8. The window
+    def set_window(self, title: str, dirty: bool, path: str | None = None, doc_id: str | None = None) -> bool:
+        """What the calling window has open (opening that file again brings this window to the
+        front; closing the window closes the document's working folder) and its title."""
+        win = self._caller_win()
+        if win is not None:
+            self._win_state[win] = {"path": os.path.realpath(path) if path else None, "dirty": bool(dirty),
+                                    "doc_id": doc_id, "title": title}
+        w = self.window
+        if w is not None:
+            w.set_title(f"{title}{' (edited)' if dirty else ''}")
+            w.confirm_close = bool(dirty)
+        return True
+
+    # The Window menu off the Mac (the Mac's own lists the windows itself)
+    def windows_list(self) -> list:
+        """The open windows: [{"win", "title", "front"}] (front: the one asking)."""
+        me = self._caller_win()
+        return [{"win": w, "title": (self._win_state.get(w) or {}).get("title") or "Untitled", "front": w == me} for w in list(self._windows)]
+
+    def window_show(self, win: str) -> bool:
+        """A window brought back and to the front."""
+        w = self._windows.get(str(win))
+        if w is None:
+            return False
+        for step in ("restore", "show"):
+            try:
+                getattr(w, step)()
+            except Exception:   # noqa: BLE001 (not every window kind has each)
+                pass
+        return True
+
+    def window_minimize(self) -> bool:
+        w = self.window
+        if w is not None:
+            w.minimize()
+        return True
+
+    def build_menus(self, spec: list) -> bool:
+        if sys.platform != "darwin":
+            return False
+        from PyObjCTools import AppHelper
+
+        from . import macmenu
+        AppHelper.callAfter(macmenu.build, self.window, self, spec, self.prefs_get().get("recent", []))
+        return True
+
+    def set_menu_checks(self, checks: dict) -> bool:
+        if sys.platform != "darwin":
+            return False
+        from PyObjCTools import AppHelper
+
+        from . import macmenu
+        AppHelper.callAfter(macmenu.set_checks, checks)
+        return True
+
+    # The right-click menu: spelling, and the web view's own Cut, Copy and Paste (macspell.py)
+    def spelling(self, word: str, language: str | None = None, parts: list | None = None, prev: str | None = None) -> dict:
+        """{"misspelled", "guesses"} for one word: the Mac's answer in the document's English, with
+        the scientific dictionary's (scidict.py, its parts that are on): a word it has isn't
+        misspelled; its nearest words join the guesses, one letter off before the Mac's own, two
+        after them. (Off the Mac: the dictionary's guesses only.)"""
+        if not word:
+            return {"misspelled": False, "guesses": []}
+        from .. import scidict
+        if parts is not None and scidict.known([[word, prev or ""]], parts)[0]:
+            return {"misspelled": False, "guesses": []}
+        if sys.platform == "darwin":
+            from . import macspell
+            got = macspell.spelling(word, language)
+        else:
+            got = {"misspelled": False, "guesses": []}
+        if parts is not None and (got["misspelled"] or sys.platform != "darwin"):
+            sci = scidict.suggest(word, parts)
+            near = [s["text"] for s in sci if s["distance"] <= 1]
+            far = [s["text"] for s in sci if s["distance"] > 1]
+            got["guesses"] = list(dict.fromkeys(near + got["guesses"] + far))[:6]
+        return got
+
+    # The scientific dictionary (scidict.py): Grammar & Spelling ▸ Dictionary…
+    def scidict_status(self) -> dict:
+        from .. import scidict
+        return scidict.status()
+
+    def scidict_install_start(self) -> dict:
+        """The dictionary downloaded and built (with the person's go-ahead), then your own words."""
+        from .. import scidict
+
+        def work(progress):
+            scidict.install(progress)
+            try:
+                self._scidict_mine()
+            except Exception as exc:   # noqa: BLE001 (the rest is there: Rebuild tries again)
+                self._log_note(f"scidict: your own words not gathered: {exc}")
+            return scidict.status()
+        return self._background(work, scidict.folder())
+
+    def scidict_known(self, items: list, parts: list | None = None) -> list:
+        """For each [word, previous word], whether the dictionary has it (its parts that are on)."""
+        from .. import scidict
+        return scidict.known(items, parts)
+
+    def scidict_completions(self, parts: list | None = None) -> dict:
+        """Tab completion's words from the dictionary, read once by each window (completion.js)."""
+        from .. import scidict
+        return scidict.completions(parts)
+
+    def scidict_mine_start(self) -> dict:
+        """Your own words (part 4) gathered again from your documents and your library."""
+        from .. import scidict
+        return self._background(lambda progress: self._scidict_mine(progress), scidict.folder())
+
+    def selftest_scidict(self) -> dict:
+        """For the self-test: a small scientific dictionary built from a sample of each source (in
+        the self-test's own settings folder; one already there is used as it is)."""
+        from .. import scidict
+        if not os.environ.get("PROSE_SMOKE"):
+            raise RuntimeError("only for the self-test")
+        if not scidict.available():
+            scidict.build(scidict.sample_sources(os.path.join(self.selftest_dir(), "scidict-sources")), scidict.db_path(), keep_floor=1)
+        return scidict.status()
+
+    def _scidict_mine(self, progress=None) -> dict:
+        from .. import docfile, scidict
+        texts, docs = [], 0
+        for path in list(dict.fromkeys(self.prefs_get().get("recent") or []))[:60]:
+            try:
+                texts.append(docfile.load(path, None)["markdown"])
+                docs += 1
+            except Exception:   # noqa: BLE001 (moved, damaged, newer: skipped)
+                continue
+        try:
+            refs = scidict.reference_texts(self.citations.library())
+        except Exception:   # noqa: BLE001 (no library reachable: the documents alone)
+            refs = []
+        return scidict.build_mine(texts, refs, docs)
+
+    def _log_note(self, text: str) -> None:
+        from .. import diagnostics
+        diagnostics.note(text)
+
+    def spelling_check(self, texts: list, language: str | None = None):
+        """Each paragraph's misspelled words, by the Mac's checker ([[start, end], ...] each); None
+        where there's no Mac checker (Windows, Linux: Harper's spelling there)."""
+        if sys.platform != "darwin":
+            return None
+        from . import macspell
+        return macspell.check([str(t) for t in texts], language)
+
+    def learn_spelling(self, word: str) -> bool:
+        if sys.platform != "darwin" or not word:
+            return False
+        from . import macspell
+        return macspell.learn(word)
+
+    def edit_action(self, action: str) -> bool:
+        if sys.platform != "darwin" or self.window is None:
+            return False
+        from . import macspell
+        return macspell.edit_action(self.window, action)
+
+    # The thesaurus (thesaurus.py: the Mac's own, offline; literature.py: Europe PMC and the
+    # Ontology Lookup Service, sent only the word, its neighbours and the field words)
+    def thesaurus_install_start(self) -> dict:
+        """Open English WordNet downloaded and made the thesaurus (Windows, Linux: wordnet.py)."""
+        from .. import wordnet
+        return self._background(lambda progress: wordnet.install(progress), wordnet.folder())
+
+    def thesaurus(self, word: str, left: str | None = None, right: str | None = None) -> dict:
+        from .. import thesaurus
+        return thesaurus.lookup(word, left, right)
+
+    def thesaurus_usage(self, left: str | None, candidates: list, right: str | None, field: list | None = None) -> dict:
+        from .. import literature
+        if os.environ.get("PROSE_SMOKE") and not os.environ.get("PROSE_LIVE"):   # (the self-test doesn't depend on the network: a fixed stand-in)
+            ctx = " ".join(x for x in (left, "___", right) if x)
+            return {"context": ctx, "counts": [{"word": c, "phrase": " ".join(x for x in (left, c, right) if x), "count": 1000 // (i + 1)}
+                                               for i, c in enumerate(candidates)]}
+        try:
+            return literature.usage(left, candidates, right, field or [])
+        except literature.ServiceError as exc:
+            return {"error": str(exc)}
+
+    def thesaurus_examples(self, phrase: str, field: list | None = None, word: str | None = None) -> dict:
+        from .. import literature
+        if os.environ.get("PROSE_SMOKE") and not os.environ.get("PROSE_LIVE"):
+            return {"examples": [{"sentence": f"Roots showed {phrase} under drought.", "who": "Test et al.", "year": "2024",
+                                  "journal": "A Journal", "url": "https://europepmc.org/"}]}
+        try:
+            return {"examples": literature.examples(phrase, field or [], word=word)}
+        except literature.ServiceError as exc:
+            return {"error": str(exc)}
+
+    def thesaurus_terms(self, term: str) -> dict:
+        from .. import literature
+        if os.environ.get("PROSE_SMOKE") and not os.environ.get("PROSE_LIVE"):
+            return {"terms": [{"vocabulary": "MeSH", "id": "mesh:D000000", "label": term, "definition": "A stand-in entry.",
+                               "synonyms": [f"{term} (other name)"]}]}
+        try:
+            return {"terms": literature.terms(term)}
+        except literature.ServiceError as exc:
+            return {"error": str(exc)}
+
+    def reveal(self, path: str) -> bool:
+        """A file shown in its folder (Finder, Explorer, or the file manager)."""
+        if path and os.path.exists(path):
+            _open_path(path, reveal=True)
+        return True
+
+    def open_url(self, url: str) -> bool:
+        """A web address in the browser (only http and https)."""
+        from .._labapp import platform
+        platform.open_url(url, http=True)
+        return True
+
+    # Help ▸ Report a Problem (diagnostics.py): a report file to send, the log's end in it
+    def problem_report(self, notes: str = "") -> dict:
+        """The report file (versions, system, switches and choices, the log's end; nothing of the
+        documents), saved on the Desktop (else the home folder) and shown there. {"path", "name",
+        "folder"}. (PROSE_REPORT_DIR: somewhere else, for the self-test.)"""
+        from .. import diagnostics
+        home = os.path.expanduser("~")
+        desktop = os.path.join(home, "Desktop")
+        dest = os.environ.get("PROSE_REPORT_DIR") or (desktop if os.path.isdir(desktop) else home)
+        extra = {"window": "app" if self._windows else "none", "windows": len(self._windows)}
+        path = diagnostics.report(dest, self.prefs_get(), extra, str(notes or ""))
+        if not os.environ.get("PROSE_REPORT_DIR"):
+            try:
+                self.reveal(path)
+            except Exception:   # noqa: BLE001 (it's saved all the same)
+                pass
+        folder = "Desktop" if dest == desktop else "home folder" if dest == home else os.path.basename(dest)
+        return {"path": path, "name": os.path.basename(path), "folder": folder}
+
+    # Help ▸ Cite prose (editor/src/citeprose.js): prose's CITATION.cff as APA, BibTeX and RIS
+    def citation(self) -> dict:
+        from .._labapp import citation
+        return citation.load(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "CITATION.cff"))
+
+    def copy_text(self, text: str, html: str | None = None) -> bool:
+        """Text (and the same as HTML, so Word keeps the italics) put on the clipboard by prose itself:
+        a menu bar command isn't a click in the page, which the page's own way needs. False: the page
+        copies it (Windows, Linux). The self-test's copy stays in prose (PROSE_SMOKE: copied_text)."""
+        if os.environ.get("PROSE_SMOKE"):
+            self._copied = {"text": text, "html": html}
+            return True
+        if sys.platform != "darwin":
+            return False
+        import AppKit
+        pb = AppKit.NSPasteboard.generalPasteboard()
+        pb.clearContents()
+        if html:
+            pb.setString_forType_(html, AppKit.NSPasteboardTypeHTML)
+        pb.setString_forType_(text, AppKit.NSPasteboardTypeString)
+        return True
+
+    def copied_text(self) -> dict | None:
+        """What copy_text last copied (the self-test's, PROSE_SMOKE only)."""
+        if not os.environ.get("PROSE_SMOKE"):
+            raise PermissionError("only while testing")
+        return getattr(self, "_copied", None)
+
+    def log_error(self, text: str) -> bool:
+        """An error in the editor's page, for the log a problem report takes along."""
+        from .. import diagnostics
+        diagnostics.note("editor: " + str(text))
+        return True
+
+    def close_all(self) -> None:
+        """Every working folder removed (prose quitting): the documents' and the manuscripts read for
+        their responses' line numbers."""
+        for ws in [*self.workspaces.values(), *self._line_ws.values()]:
+            ws.close()
+        self.workspaces.clear()
+        self._line_ws.clear()
+
+    def quit(self) -> bool:
+        """Close every window (each asked about already)."""
+        for w in list(self._windows.values()):
+            w.confirm_close = False
+            w.destroy()
+        return True

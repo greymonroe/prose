@@ -1,0 +1,1356 @@
+/* prose: a word processor's window. The page column imitates the journal template's page
+   (its size, margins, font and spacing come from app.js as CSS variables), so the text wraps and
+   breaks as the typeset pages do. */
+
+:root {
+  --ui: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", Arial, sans-serif;
+  --chrome: #f3f3f5;
+  --chrome-2: #e9e9ec;
+  --line-color: #d4d4d9;
+  --line-soft: #ececf0;
+  --ink: #1d1d22;
+  --ink-2: #5c5c66;
+  --ink-3: #6f7480;
+  --ink-faint: rgba(60, 60, 66, .5);
+  --accent: #2b5fc7;
+  --accent-soft: #dfe8fb;
+  --accent-line: #b8cbf3;
+  --accent-ink: #163f8f;
+  --accent-strong: #2f6fd6;
+  --accent-veil: rgba(43, 95, 199, .15);
+  --accent-faint: rgba(43, 95, 199, .07);
+  --accent-half: rgba(43, 95, 199, .55);
+  --desk: #e6e6ea;
+  --preview-desk: #d9d9de;
+  --surface: #fff;
+  --surface-2: #fbfbfc;
+  --hover: #f6f7fb;
+  --menu: #f6f6f8;
+  --menu-border: rgba(0, 0, 0, .22);
+  --overlay-hover: rgba(0, 0, 0, .07);
+  --preview-num-bg: rgba(255, 255, 255, .8);
+  --on-accent: #fff;
+  --print: #fff;
+  --figure-bg: #fff;
+  --page: #fff;
+  --rule-strong: #222;
+  --rule-soft: #ddd;
+  --link: #1a4fa8;
+  --comment: #fff1b8;
+  --comment-active: #ffd75e;
+  --comment-line: #f0c94d;
+  --find: #d6f5d2;
+  --find-current: #8ddc86;
+  --find-line: #3b9d45;
+  --ins: #1f6fd1;
+  --del: #c8352c;
+  --bad: #b8322a;
+  --bad-soft: #fdf1ef;
+  --warn: #96620a;
+  --warn-soft: #fdf8ec;
+  --warn-line: #d09a1d;
+  --good: #1d6b34;
+  --good-soft: #eff8f1;
+  --good-strong: #2e9a53;
+  --gr-spelling: #d33;
+  --gr-grammar: #2563eb;
+  --gr-style: #c58a00;
+  --sheet-shadow: 0 1px 3px rgba(0, 0, 0, .18), 0 0 0 .5px rgba(0, 0, 0, .06);
+  color-scheme: light;
+  --code-bg: #f3f3f6;
+}
+/* Dark (View ▸ Appearance; app.js sets data-theme, resolving "Use System Setting", and the accent) */
+:root[data-theme="dark"] {
+  --chrome: #2b2b30;
+  --chrome-2: #36363c;
+  --line-color: #45454d;
+  --line-soft: #34343a;
+  --ink: #e6e6ea;
+  --ink-2: #a6a6b0;
+  --ink-3: #8c8f99;
+  --ink-faint: rgba(220, 220, 230, .45);
+  --accent: #6e9cff;
+  --accent-soft: #263552;
+  --accent-line: #3f5a8e;
+  --accent-ink: #a9c4ff;
+  --accent-strong: #4f86f7;
+  --accent-veil: rgba(110, 156, 255, .22);
+  --accent-faint: rgba(110, 156, 255, .1);
+  --accent-half: rgba(110, 156, 255, .6);
+  --desk: #19191c;
+  --preview-desk: #141416;
+  --surface: #242428;
+  --surface-2: #202024;
+  --hover: #2f3038;
+  --menu: #2a2a2f;
+  --menu-border: rgba(255, 255, 255, .14);
+  --overlay-hover: rgba(255, 255, 255, .08);
+  --preview-num-bg: rgba(30, 30, 34, .8);
+  --on-accent: #fff;
+  --print: #fff;
+  --figure-bg: #fff;
+  --page: #1e1e21;
+  --rule-strong: #d6d6dc;
+  --rule-soft: #45454d;
+  --link: #8fb3ff;
+  --comment: rgba(255, 214, 80, .28);
+  --comment-active: rgba(255, 200, 40, .5);
+  --comment-line: #c9a227;
+  --find: rgba(96, 205, 110, .26);
+  --find-current: rgba(80, 200, 100, .52);
+  --find-line: #57b863;
+  --ins: #6aa5ff;
+  --del: #ff6b5e;
+  --bad: #ff7a6e;
+  --bad-soft: #3b2522;
+  --warn: #e3ac4c;
+  --warn-soft: #3a3020;
+  --warn-line: #b8862a;
+  --good: #6fcf8a;
+  --good-soft: #1f3326;
+  --good-strong: #3fae65;
+  --gr-spelling: #ff6b6b;
+  --gr-grammar: #6aa5ff;
+  --gr-style: #e3ac4c;
+  --sheet-shadow: 0 1px 3px rgba(0, 0, 0, .6), 0 0 0 .5px rgba(255, 255, 255, .07);
+  color-scheme: dark;
+  --code-bg: #2a2a30;
+}
+/* Dark with the page kept white (View ▸ Keep the Page White): the page in the light colours */
+:root[data-theme="dark"][data-page="white"] .ProseMirror {
+  --chrome: #f3f3f5;
+  --chrome-2: #e9e9ec;
+  --line-color: #d4d4d9;
+  --line-soft: #ececf0;
+  --ink: #1d1d22;
+  --ink-2: #5c5c66;
+  --ink-3: #6f7480;
+  --ink-faint: rgba(60, 60, 66, .5);
+  --desk: #e6e6ea;
+  --preview-desk: #d9d9de;
+  --surface: #fff;
+  --surface-2: #fbfbfc;
+  --hover: #f6f7fb;
+  --menu: #f6f6f8;
+  --menu-border: rgba(0, 0, 0, .22);
+  --overlay-hover: rgba(0, 0, 0, .07);
+  --preview-num-bg: rgba(255, 255, 255, .8);
+  --on-accent: #fff;
+  --print: #fff;
+  --figure-bg: #fff;
+  --page: #fff;
+  --rule-strong: #222;
+  --rule-soft: #ddd;
+  --link: #1a4fa8;
+  --comment: #fff1b8;
+  --comment-active: #ffd75e;
+  --comment-line: #f0c94d;
+  --find: #d6f5d2;
+  --find-current: #8ddc86;
+  --find-line: #3b9d45;
+  --ins: #1f6fd1;
+  --del: #c8352c;
+  --bad: #b8322a;
+  --bad-soft: #fdf1ef;
+  --warn: #96620a;
+  --warn-soft: #fdf8ec;
+  --warn-line: #d09a1d;
+  --good: #1d6b34;
+  --good-soft: #eff8f1;
+  --good-strong: #2e9a53;
+  --gr-spelling: #d33;
+  --gr-grammar: #2563eb;
+  --gr-style: #c58a00;
+  --sheet-shadow: 0 1px 3px rgba(0, 0, 0, .18), 0 0 0 .5px rgba(0, 0, 0, .06);
+  color-scheme: light;
+  --code-bg: #f3f3f6;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--desk); color: var(--ink); font: 13px/1.35 var(--ui); }
+#app { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); height: 100%; }
+button { font: inherit; color: inherit; }
+
+/* 0. The menu bar, on Windows and Linux (the Mac has its own) */
+body.has-menubar #app { grid-template-rows: auto auto minmax(0, 1fr) auto; }
+#menubar { display: flex; gap: 2px; padding: 2px 8px; background: var(--chrome); border-bottom: 1px solid var(--line-soft); user-select: none; }
+#menubar .menubar-top { border: 0; background: none; padding: 3px 9px; border-radius: 4px; font: 12.5px var(--ui); color: var(--ink); cursor: default; }
+#menubar .menubar-top:hover, #menubar .menubar-top:focus { background: var(--overlay-hover); outline: none; }
+.context-menu .cm-tick { display: inline-block; width: 1.1em; color: var(--accent); }
+
+/* 1. Ribbon */
+#ribbon { background: var(--chrome); border-bottom: 1px solid var(--line-color); user-select: none; }
+.ribbon-tabs { display: flex; gap: 2px; padding: 6px 12px 0; }
+.ribbon-tab { border: 0; background: none; padding: 6px 12px 7px; border-radius: 6px 6px 0 0; cursor: default; color: var(--ink-2); }
+.ribbon-tab.active { background: var(--surface); color: var(--ink); box-shadow: 0 -1px 0 var(--line-color) inset; font-weight: 600; }
+/* The objects' tabs (Picture, Table, Equation): only while one is selected, at the end, in colour */
+.ribbon-tab.contextual { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.ribbon-tab.contextual.active { background: var(--surface); box-shadow: inset 0 2px 0 var(--accent), 0 -1px 0 var(--line-color) inset; }
+.ribbon-tab:not(.contextual) + .ribbon-tab.contextual { margin-left: 12px; position: relative; }
+.ribbon-tab:not(.contextual) + .ribbon-tab.contextual::before { content: ""; position: absolute; left: -7px; top: 7px; bottom: 7px; width: 1px; background: var(--line-color); }
+.ribbon-btn .glyph { font-family: Georgia, "Times New Roman", serif; font-size: 15px; line-height: 1; }
+.ribbon-body { display: flex; align-items: stretch; gap: 0; background: var(--surface); padding: 6px 8px 4px; min-height: 84px; overflow-x: auto; }
+.ribbon-group { display: flex; flex-direction: column; justify-content: space-between; padding: 0 10px; border-right: 1px solid var(--chrome-2); }
+.ribbon-group:last-child { border-right: 0; }
+.ribbon-items { display: flex; align-items: flex-start; gap: 2px; }
+.ribbon-items.small { flex-wrap: wrap; max-width: 170px; gap: 3px; }
+.ribbon-group-label { font-size: 11px; color: var(--ink-2); text-align: center; padding-top: 3px; }
+.ribbon-btn { border: 1px solid transparent; background: none; border-radius: 6px; cursor: default; display: flex; align-items: center; justify-content: center; }
+.ribbon-btn.large { flex-direction: column; min-width: 58px; padding: 4px 6px; gap: 3px; height: 62px; }
+.ribbon-btn.small { width: 28px; height: 26px; }
+.ribbon-btn .icon { display: flex; align-items: center; justify-content: center; height: 24px; min-width: 22px; font-size: 14px; }
+.ribbon-btn .icon svg { width: 22px; height: 22px; fill: currentColor; }
+.ribbon-btn.small .icon svg { width: 16px; height: 16px; }
+.ribbon-btn .label { font-size: 11.5px; line-height: 1.15; text-align: center; max-width: 76px; }
+.ribbon-btn:hover { background: var(--chrome); border-color: var(--line-color); }
+.ribbon-btn.on { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent-ink); }
+.ribbon-btn:disabled { opacity: .4; }
+/* (what a button or group hides stays hidden: their display rules would otherwise show it) */
+#ribbon [hidden] { display: none !important; }
+/* The full ribbon: a dropdown beside its button, not above it (so no tab is taller than Home) */
+.ribbon-items.unstacked { display: flex; align-items: flex-start; gap: 4px; }
+.ribbon-col { display: flex; flex-direction: column; gap: 4px; padding-top: 2px; }
+/* The compact ribbon (the default; View ▸ Compact Ribbon): each button its icon and name side by
+   side, two rows a group filled a column at a time, the group's name on hover */
+.ribbon-body.compact { min-height: 0; padding: 6px 6px; }
+.ribbon-body.compact .ribbon-group { padding: 0 5px; justify-content: center; }
+.ribbon-items.grid { display: grid; grid-template-rows: repeat(2, 26px); grid-auto-flow: column; gap: 4px 2px; align-items: center; justify-items: start; }
+.ribbon-btn.medium { flex-direction: row; justify-content: flex-start; height: 26px; padding: 0 6px 0 3px; gap: 4px; white-space: nowrap; }
+.ribbon-btn.medium .icon { height: 20px; min-width: 20px; font-size: 13px; }
+.ribbon-btn.medium .icon svg { width: 18px; height: 18px; }
+.ribbon-btn.medium .glyph { font-size: 14px; }
+.ribbon-btn.medium .label { font-size: 12px; line-height: 1; max-width: none; text-align: left; }
+.ribbon-body.compact .ribbon-select { height: 24px; }
+.ribbon-body.compact .style-gallery { grid-row: span 2; }
+.ribbon-body.compact .style-chip { width: 84px; height: 56px; }
+.ribbon-more .ribbon-split-arrow { height: 26px; }
+.style-gallery { display: flex; gap: 4px; }
+.style-chip { width: 92px; height: 58px; border: 1px solid var(--line-color); background: var(--surface); border-radius: 6px; font-family: "Times New Roman", Times, serif; font-size: 13px; cursor: default; overflow: hidden; }
+.style-chip:hover { border-color: var(--accent-line); }
+.style-chip.on { border: 2px solid var(--accent); }
+.style-title { font-size: 17px; font-weight: bold; }
+.style-h1 { font-size: 15px; font-weight: bold; }
+.style-h2 { font-weight: bold; }
+.style-h3 { font-weight: bold; font-style: italic; }
+.style-quote { font-style: italic; color: var(--ink-2); }
+/* (the gallery as the journal prints each style: editor/src/stylegallery.js; its heading colour, lightened on a dark ribbon) */
+.style-chip.inked { color: var(--chip-ink); }
+:root[data-theme="dark"] .style-chip.inked { color: var(--chip-ink-dark, var(--chip-ink)); }
+.style-chip .chip-num.line { display: block; font-size: .72em; margin-bottom: 1px; }
+
+/* 2. Panes */
+#main { display: flex; min-height: 0; min-width: 0; }
+#nav { width: 230px; flex: none; overflow-y: auto; background: var(--chrome); border-right: 1px solid var(--line-color); padding: 10px 6px; display: none; }
+body.show-nav #nav { display: block; }
+.nav-item { padding: 4px 8px; border-radius: 5px; cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-item:hover { background: var(--chrome-2); }
+.nav-title { font-weight: 700; }
+.nav-h1 { font-weight: 600; }
+.nav-h2 { padding-left: 20px; }
+.nav-h3 { padding-left: 32px; color: var(--ink-2); }
+.nav-fig, .nav-tbl { padding-left: 20px; color: var(--ink-2); font-size: 12px; }
+.nav-empty { color: var(--ink-2); padding: 8px; }
+#preview { position: relative; width: 300px; flex: none; overflow-y: auto; background: var(--preview-desk); border-left: 1px solid var(--line-color); padding: 14px; display: none; }
+body.show-pages #preview { display: block; }
+.preview-page { position: relative; background: var(--print); box-shadow: var(--sheet-shadow); margin: 0 auto 14px; width: 100%; cursor: pointer; }
+.preview-page img { width: 100%; height: 100%; display: block; }
+.preview-page.current { outline: 2px solid var(--accent); }
+.preview-num { position: absolute; bottom: -1px; right: 4px; font-size: 10px; color: var(--ink-2); background: var(--preview-num-bg); padding: 0 3px; }
+/* (the pages' own zoom, Pages Beside only: a share of fitting the pane's width; their bar of − Fit Width +) */
+.preview-pages { --pz: 1; }
+body:not(.layout-beside) .preview-pages, body.beside-narrow .preview-pages { --pz: 1 !important; }
+.preview-page { width: calc(100% * var(--pz)); }
+.preview-bar { display: none; }
+body.layout-beside:not(.beside-narrow) .preview-bar { display: flex; position: sticky; top: 0; left: 0; z-index: 2; align-items: center; justify-content: flex-end; gap: 3px;
+  padding: 6px 0; margin-bottom: 4px; background: var(--preview-desk); font: 11.5px var(--ui); color: var(--ink-2); }
+.preview-bar button { font: 11.5px var(--ui); min-width: 24px; height: 22px; padding: 0 7px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); color: var(--ink); }
+.preview-bar button.on { background: var(--accent-soft); border-color: var(--accent-line); }
+.preview-bar .pz-pct { min-width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Pages Beside (beside.js): one clean column to type in (no sheet round it, dotted marks where pages
+   start), the typeset pages large on the right, a divider between them to drag (double-click: the
+   usual width), its arrow (› / ‹) hiding and showing the pages */
+#pages-divider { display: none; flex: none; width: 9px; position: relative; cursor: col-resize; touch-action: none; outline: none;
+  background: var(--chrome); border-left: 1px solid var(--line-color); box-sizing: border-box; }
+body.layout-beside #pages-divider { display: block; }
+#pages-divider .pd-grip { position: absolute; top: 50%; left: 1px; width: 5px; height: 34px; margin-top: -17px; border-radius: 3px;
+  background-image: radial-gradient(circle, var(--ink-2) 1.1px, transparent 1.5px); background-size: 5px 6px; background-position: center; }
+#pages-divider:hover, #pages-divider:focus-visible, body.beside-dragging #pages-divider { background: var(--accent-soft); border-left-color: var(--accent); }
+#pages-divider:focus-visible .pd-grip { outline: 2px solid var(--accent); outline-offset: 1px; }
+body.beside-narrow #pages-divider { cursor: default; }
+body.beside-narrow #pages-divider .pd-grip { display: none; }
+#pages-divider { z-index: 3; }
+/* (the arrow at the divider's top, level with the pages' bar of − Fit Width + (its 6 px padding, its
+   22 px buttons), where a collapse button sits; the grip alone in the middle) */
+#pages-divider .pd-toggle { position: absolute; top: 6px; left: -3px; width: 15px; height: 22px; padding: 0; z-index: 1;
+  display: flex; align-items: center; justify-content: center; border: 1px solid var(--line-color); border-radius: 5px;
+  background: var(--surface); color: var(--ink-2); font: 600 14px/1 var(--ui); cursor: pointer; outline: none; }
+#pages-divider .pd-toggle:hover { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-soft); }
+#pages-divider .pd-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* (the pages hidden: the text has the window, the divider a thin strip at its right edge, the arrow
+   inside it at the same height; dragged to the edge while dragging: the pages gone from under the pointer) */
+body.layout-beside.beside-hidden #preview, body.layout-beside.beside-collapsing #preview { display: none; }
+body.layout-beside.beside-hidden #pages-divider { width: 15px; }
+body.layout-beside.beside-hidden #pages-divider .pd-toggle { left: -1px; }
+/* (dragging the divider: nothing in the text moves. The text's pane is held at its width (beside.js),
+   the divider and the pages lie over its right edge, a strip of blank page shows where they've
+   moved from; a shield over the window keeps the col-resize cursor and stops text being selected,
+   without restyling the whole document. A window being resized: no sideways scroll bar meanwhile) */
+body.beside-dragging #scroller, body.beside-resizing #scroller { overflow-x: hidden; }
+body.beside-dragging #scroller { flex: none; }
+body.beside-dragging #main { background: var(--page); }
+body.beside-dragging #pages-divider { position: absolute; top: 0; bottom: 0; z-index: 6; }
+body.layout-beside.beside-dragging #preview { position: absolute; top: 0; bottom: 0; right: 0; z-index: 6; overflow-x: hidden; }
+.beside-shield { position: fixed; inset: 0; z-index: 10000; cursor: col-resize; -webkit-user-select: none; user-select: none; }
+body.layout-beside #preview { width: 45%; border-left: none; padding: 0 16px 16px; overflow: auto; }
+body.layout-beside.beside-narrow #preview { padding: 10px; }
+body.layout-beside #scroller { background: var(--page); }
+body.layout-beside #page { width: var(--beside-w, 680px); margin-left: var(--beside-ml, auto); margin-right: auto; }   /* (as near the window's middle as it fits: beside.js columnLeft) */
+body.layout-beside #page-holder { padding-left: 24px; --comments-edge: 24px; }
+body.layout-beside.show-comments:not(.markup-none):not(.markup-original) #page-holder { --comments-edge: 18px; --comments-room: 218px; }
+body.layout-beside #comments { width: 218px; padding-left: 12px; }   /* (just right of the column) */
+
+/* 3. The page column */
+#scroller { flex: 1; min-width: 0; overflow: auto; position: relative; container: scroller / inline-size; }
+/* No scroll anchoring (WebKit's, new on macOS 27; Chromium's): it moved the text by hundreds of pixels
+   as you typed near a page break, the editor redrawing the lines it anchored to; prose keeps the
+   text still itself where it needs to (zoom, the pages pane, Find) */
+* { overflow-anchor: none; }
+.problem-report textarea { width: 100%; box-sizing: border-box; font: inherit; margin-top: 4px; }
+/* (the comments hang just right of the page, inside it so they follow it (a pinch's stretch too),
+   zoomed with it as Word's are: their cards, words and the gap before them all at the page's zoom.
+   Scaled as a picture (transform), the page's own CSS zoom taken off them (app.js setZoomStyle):
+   WebKit keeps zoomed text at 9 px at least, which made small cards tall and their words wrap.
+   The room kept right of the page is --comments-room (the gap and the cards, at 100%) at the zoom
+   (--zoom) and --comments-edge after them; none when the comments aren't shown) */
+#page-holder { --comments-edge: 40px; --comments-room: 0px; position: relative; width: max-content; min-width: 100%;
+  padding: 28px calc(var(--comments-edge) + var(--comments-room) * var(--zoom, 1)) 80px 40px; display: flex; justify-content: center; }
+body.show-comments:not(.markup-none):not(.markup-original) #page-holder { --comments-edge: 30px; --comments-room: 270px; }
+#page { width: var(--page-w, 210mm); flex: none; position: relative; }
+#editor { position: relative; }
+#comments { position: absolute; top: 0; left: 100%; padding-left: 20px; width: 270px; box-sizing: border-box; transform: scale(var(--zoom, 1)); transform-origin: 0 0; }
+body:not(.show-comments) #comments { display: none; }
+/* (a narrow window, or the panes open beside the page: narrower comments, closer to the page; the
+   active one's card is scrolled into view sideways when it's off to the right: comments.js) */
+@container scroller (max-width: 1180px) {
+  #page-holder { padding-left: 20px; }
+  body.show-comments:not(.markup-none):not(.markup-original) #page-holder { --comments-edge: 18px; --comments-room: 218px; }
+  #comments { width: 218px; padding-left: 12px; }
+}
+
+/* (white-space: break-spaces: spaces at a line's end take room there or wrap, so the cursor can go
+   between them; pre-wrap hung them out in the margin, out of reach) */
+.ProseMirror {
+  outline: none; font-family: var(--normal-font, "Times New Roman"), Times, serif; font-size: var(--normal-size, 12pt); line-height: var(--line, 1.65);
+  padding: var(--mt, 25mm) var(--mr, 25mm) var(--mb, 25mm) var(--ml, 25mm); background: var(--page); color: var(--ink); min-height: 297mm;
+  word-wrap: break-word; white-space: break-spaces; text-align: var(--body-align, justify); hyphens: var(--body-hyphens, manual); -webkit-hyphens: var(--body-hyphens, manual);
+  counter-reset: prose-footnote;
+}
+/* A word of 22 characters or more (a URL, a sequence, an ID: longwords.js marks it) may break after
+   any character, as on the pages and in the exports (longwords.lua), so it never runs off the page,
+   nor widens a table's column past it; shorter words break only between words, as before */
+.ProseMirror .long-word { overflow-wrap: anywhere; word-break: break-all; }
+body.layout-print .ProseMirror { box-shadow: var(--sheet-shadow); padding-bottom: calc(var(--mb, 25mm) + var(--last-filler, 0px)); }
+body.layout-beside .ProseMirror { box-shadow: none; padding: 24px 32px 60px; min-height: 0; }
+.ProseMirror p { margin: 0 0 var(--para, 1.1em); }
+/* (a template that indents each section's later paragraphs, bioRxiv's one tab: parindent.js marks them, app.js sets the width) */
+.ProseMirror p.par-later { text-indent: var(--par-indent, 0); }
+.ProseMirror h1.doc-title { font-family: var(--title-font, inherit); font-size: var(--title-size, 17pt); text-align: var(--title-align, center); font-weight: var(--title-weight, bold); margin: 0 0 .9em; line-height: 1.25; }
+.ProseMirror h1.doc-title:empty::before, .ProseMirror h1.doc-title:has(br:only-child)::before { content: "Title"; color: var(--ink-3); }
+/* (the title's words and characters under its right end while the cursor is in it, as Word's counters: titlecount.js; out of the text's flow) */
+.ProseMirror :is(h1.doc-title, h2, h3, h4):has(> .title-count) { position: relative; }
+.ProseMirror .title-count { position: absolute; right: 0; top: 100%; margin-top: 2px; font: 400 10.5px/1.3 var(--ui); font-variant: normal; letter-spacing: normal; text-transform: none; text-decoration: none; text-indent: 0;
+  color: var(--ink-3); white-space: nowrap; pointer-events: none; user-select: none; -webkit-user-select: none; }
+.ProseMirror .title-count .tc-over { color: var(--bad); font-weight: 600; }
+.docinfo .short-count .tc-over { color: var(--bad); font-weight: 600; }
+.ProseMirror :is(h2, h3, h4) { text-align: left; }   /* (headings aren't justified, as on the pages; their own alignment wins) */
+.ProseMirror h2 { font-family: var(--h1-font, inherit); font-size: var(--h1-size, 14pt); color: var(--h1-color, inherit); margin: 1.4em 0 .8em; line-height: 1.3; }
+.ProseMirror h3 { font-family: var(--h2-font, inherit); font-size: var(--h2-size, 12pt); margin: 1.4em 0 .8em; }
+.ProseMirror h4 { font-family: var(--h3-font, inherit); font-size: var(--h3-size, 12pt); font-style: var(--h3-style, italic); margin: 1.4em 0 .8em; }
+.ProseMirror blockquote { font-family: var(--quote-font, inherit); font-size: var(--quote-size, inherit); margin: 0 0 var(--para) 2em; font-style: italic; }
+.ProseMirror ul, .ProseMirror ol { margin: 0 0 var(--para); padding-left: 1.6em; }
+.ProseMirror li p { margin: 0 0 .3em; }
+.ProseMirror section.doc-abstract { margin: 0 1.5em 1.4em; text-align: var(--body-align, justify); }
+.ProseMirror section.doc-abstract p:first-child::before { content: "Abstract. "; font-weight: bold; }
+.ProseMirror section.landscape { border-left: 3px solid var(--accent-line); padding-left: 10px; margin: 0 0 var(--para); }
+.ProseMirror section.landscape::before { content: "Landscape pages"; display: block; font: 11px var(--ui); color: var(--accent-ink); margin-bottom: 4px; }
+/* (the title and the headings: never broken with a hyphen, whatever Layout ▸ Hyphenate says, as on the pages) */
+.ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6 { hyphens: manual; -webkit-hyphens: manual; }
+.ProseMirror code { font-family: ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace; font-size: .85em; }
+/* Inline code (`text` typed in backticks): a light tint, as in a code box */
+.ProseMirror :not(pre) > code { background: var(--code-bg); border-radius: 3px; padding: 0 .15em; }
+/* A code box: command-line text, its spaces and lines as typed, in a light box with its language */
+.ProseMirror pre.code-box { position: relative; background: var(--code-bg); border-radius: 4px; padding: 8px 10px; margin: .8em 0; white-space: pre-wrap;
+  text-align: left; hyphens: none; -webkit-hyphens: none; line-height: 1.45; }
+.ProseMirror pre.code-box code { font-size: .82em; }
+.ProseMirror pre.code-box[data-lang]:not([data-lang=""])::before { content: attr(data-lang); position: absolute; right: 8px; top: 4px; font: 10px var(--ui); color: var(--ink-3); user-select: none; }
+.ProseMirror a { color: var(--accent); }
+
+/* Figures at their true size, centred even when wider than the text */
+.prose-figure { margin: 1em 0 1.2em; padding: 0; }
+.prose-figure .figure-art { display: flex; justify-content: center; }
+.prose-figure .figure-art img { display: block; max-width: none; }
+.prose-figure .figure-clip { box-shadow: 0 0 0 1px var(--line-soft); }
+.prose-figure.selected .figure-clip { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A figure, equation or citation selected as a whole: its own look above, not the browser's
+   selection (ProseMirror's rule; WebKit leaves that in a figure's legend or beside an equation) */
+.ProseMirror-hideselection *::selection { background: transparent; }
+.ProseMirror-hideselection { caret-color: transparent; }
+.prose-figure .figure-meta { font: 11px var(--ui); color: var(--ink-3); text-align: center; margin: 4px 0 6px; user-select: none; }
+.prose-figure .figure-meta.warn { color: var(--del); }
+.prose-figure figcaption { text-align: var(--body-align, justify); font-size: var(--caption-size, .92em); font-family: var(--caption-font, inherit); }
+.xref-bold .xref { font-weight: bold; }
+.prose-figure figcaption::before { content: var(--label); font-weight: bold; }
+.table-figure { margin: 1em 0 1.2em; }
+.table-figure .table-caption { font-size: var(--caption-size, .92em); font-family: var(--caption-font, inherit); margin-bottom: 6px; }
+.table-figure .table-caption::before { content: var(--label); font-weight: bold; }
+/* (a legend's title, its first sentence, bold where the journal prints it so; Cell Press's on a line of its own: legends.js) */
+.prose-figure figcaption .legend-title, .table-figure .table-caption .legend-title { font-weight: bold; }
+/* Live panel labels (⌘L in a legend; panels.js): text in the journal's way, shaded when selected;
+   a prompt is Word's grey placeholder (typing replaces it); a label the figure doesn't have, underlined red */
+.prose-figure figcaption .panel-label { border-radius: 2px; }
+.prose-figure figcaption .panel-label.selected { background: var(--accent-soft); }
+.prose-figure figcaption .legend-prompt { color: var(--ink-2, #777); font-style: italic; background: rgba(128, 128, 128, .14); border-radius: 2px; padding: 0 2px; cursor: text; }
+.prose-figure figcaption .legend-prompt.selected { background: var(--accent-soft); }
+.prose-figure figcaption .panel-label.panel-missing { text-decoration: underline wavy #d0302f; text-decoration-skip-ink: none; text-underline-offset: 2px; }
+/* A table linked to the file R writes: a tag above it; its cells locked (datalinks.js) */
+.table-figure.linked { position: relative; }
+.table-figure.linked::before { content: var(--source); position: absolute; right: 0; top: -1.35em; font: 10.5px var(--ui); color: var(--accent);
+  background: var(--accent-soft); border-radius: 3px; padding: 0 5px; line-height: 1.5; user-select: none; pointer-events: none; }
+.table-figure.linked table td, .table-figure.linked table th { caret-color: transparent; }
+/* Table notes: under the table, smaller, each its letter first; shown in order (general notes first) */
+.table-notes { display: flex; flex-direction: column; font-size: .85em; margin-top: 4px; }
+.table-notes .table-note { margin: 0 0 2px; text-align: left; }
+.table-notes .table-note.marked::before { content: attr(data-label); vertical-align: super; font-size: .75em; line-height: 0; margin-right: 1px; }
+.table-notes .table-note.italic::before { font-style: italic; }
+.table-notes .table-note.empty::after { content: "Type the note"; color: var(--ink-2); pointer-events: none; }
+sup.tnote-ref { font-size: .75em; line-height: 0; }
+sup.tnote-ref::after { content: attr(data-label); }
+sup.tnote-ref.italic::after { font-style: italic; }
+sup.tnote-ref.missing::after { color: var(--del); }
+/* Species and Genes: the learned species, each to take out */
+.species-ask .sg-learned { display: flex; flex-wrap: wrap; gap: 5px; margin: 4px 0 8px; max-height: 140px; overflow: auto; }
+.species-ask .sg-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--chrome); border-radius: 10px; padding: 1px 4px 1px 9px; font-size: 12.5px; }
+.species-ask .sg-chip button { border: 0; background: none; color: var(--ink-2); cursor: pointer; font-size: 11px; padding: 0 3px; }
+.species-ask textarea { width: 100%; box-sizing: border-box; }
+/* A cover letter's page: the letterhead, date, addressee and signature the template adds, in grey */
+.letter-page .ProseMirror::before { content: var(--letter-head); display: block; white-space: pre-line; color: var(--ink-3); font-size: .85em;
+  line-height: 1.35; margin-bottom: 1.4em; padding-bottom: .8em; border-bottom: .5px solid var(--line-color); pointer-events: none; user-select: none; }
+.letter-page .ProseMirror::after { content: var(--letter-sign); display: block; white-space: pre-line; color: var(--ink-3); margin-top: 1.2em; pointer-events: none; user-select: none; }
+/* Suggested Reviewers (a cover letter): a row each */
+.reviewers-ask h3 { font-size: 12.5px; margin: 10px 0 4px; }
+.reviewers-ask .rv-edit { display: grid; grid-template-columns: 1.1fr 1.2fr 1.1fr 1.2fr; gap: 4px; margin-bottom: 4px; }
+.reviewers-ask .rv-list.exc .rv-edit { grid-template-columns: 1.1fr 1.2fr 2.3fr; }
+.reviewers-ask input { font: 12px var(--ui); padding: 3px 5px; border: 1px solid var(--line-color); border-radius: 4px; background: var(--surface); color: var(--ink); min-width: 0; }
+.reviewers-ask .rv-more { font-size: 11.5px; margin: 0 0 4px; }
+.details-ask textarea { width: 100%; box-sizing: border-box; }
+/* Check References: each issue, with its fix */
+.refcheck .refcheck-list { max-height: 360px; overflow: auto; margin-top: 6px; }
+.refcheck .refcheck-row { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; padding: 7px 2px; border-top: 1px solid var(--line-color); font-size: 12.5px; }
+.refcheck .refcheck-row.fixed { opacity: .6; }
+.refcheck .refcheck-text { flex: 1; line-height: 1.4; }
+.refcheck .refcheck-text .bad { color: var(--del); }
+.refcheck .refcheck-text .warn { color: var(--warn); }
+.refcheck .refcheck-buttons { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; font-size: 12px; color: var(--ink-2); }
+/* Value from File: the names and numbers in the file, one picked */
+.values-pick input[type=search] { width: 100%; box-sizing: border-box; margin: 4px 0 6px; }
+.values-pick .values-list { max-height: 240px; overflow: auto; border: 1px solid var(--line-color); border-radius: 5px; }
+.values-pick .values-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 8px; cursor: default; font-size: 12.5px; }
+.values-pick .values-row span:last-child { font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.values-pick .values-row.selected { background: var(--accent); color: var(--on-accent); }
+.values-pick .values-row.selected span:last-child { color: var(--on-accent); }
+.values-pick details { margin-top: 8px; font-size: 12px; }
+.values-pick pre { font: 11px ui-monospace, Menlo, Consolas, monospace; background: var(--chrome); padding: 8px; border-radius: 5px; white-space: pre-wrap; user-select: text; }
+/* A number from R's values file: shaded like a field in Word */
+.linked-value { background: rgba(120, 120, 135, .14); border-radius: 2px; }
+.linked-value.missing { background: transparent; text-decoration: underline wavy var(--del); }
+.ProseMirror table { border-collapse: collapse; width: 100%; font-size: .95em; border-top: 1.5px solid var(--rule-strong); border-bottom: 1.5px solid var(--rule-strong); }
+.ProseMirror th, .ProseMirror td { padding: 3px 6px; vertical-align: top; text-align: left; border-bottom: .5px solid var(--rule-soft); position: relative; }
+.ProseMirror th { border-bottom: 1px solid var(--rule-strong); font-weight: bold; }
+.ProseMirror td p, .ProseMirror th p { margin: 0; }
+.ProseMirror .selectedCell::after { content: ""; position: absolute; inset: 0; background: var(--accent-veil); pointer-events: none; }
+
+/* Maths, references, citations, footnotes */
+.math-inline { cursor: pointer; }
+.math-display { display: flex; align-items: center; justify-content: center; position: relative; margin: .6em 0 1em; cursor: pointer; min-height: 2em; }
+.math-display .math-number { position: absolute; right: 0; }
+.math-inline.selected, .math-display.selected { background: var(--accent-soft); border-radius: 3px; }
+/* The Equation dialog (mathdialog.js): search and Text, Word's gallery tabs, the field */
+.math-editor .eq-bar { display: flex; gap: 8px; margin-bottom: 8px; }
+.math-editor .eq-bar .eq-search { flex: 1; }
+.math-editor .eq-text[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.math-editor .eq-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line-color); }
+.prose-dialog .math-editor .eq-tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 4px 9px; color: var(--ink-2); }
+.prose-dialog .math-editor .eq-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.math-editor .eq-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 3px; padding: 6px 0; min-height: 84px; max-height: 128px; overflow-y: auto; align-content: start; }
+.prose-dialog .math-editor .eq-sym { padding: 3px 0; min-width: 0; height: 30px; font-size: 17px; line-height: 1; font-family: "Cambria Math", "STIX Two Math", "Times New Roman", serif; }
+.prose-dialog .math-editor .eq-sym:hover { background: var(--accent-soft); }
+.math-editor .eq-none { grid-column: 1 / -1; color: var(--ink-2); font-size: 12px; }
+.math-editor .eq-field { display: block; font-size: 22px; padding: 8px; margin: 4px 0 6px; border: 1px solid var(--line-color); border-radius: 6px; }
+.math-editor .eq-hint { margin: 0 0 6px; }
+.math-editor .eq-keyboard { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+.math-editor .eq-keyboard .MLK__backdrop { pointer-events: auto; }
+dialog.prose-dialog.eq-keyboard-open:not(.dialog-moved) { margin-top: 12px; max-height: calc(100vh - var(--eq-keyboard-height, 0px) - 24px); }
+.xref { color: var(--link); cursor: pointer; border-bottom: 1px dotted var(--accent-line); }
+sup.citation { color: var(--link); cursor: pointer; font-size: .7em; }
+sup.citation.cite-ay { vertical-align: baseline; font-size: 1em; }   /* (author and year: View ▸ Citations While Writing) */
+.xref.selected, sup.citation.selected { background: var(--accent-soft); }
+/* (a figure reference's panel letters: part of it, "Fig. 2b"; and the panel they name, flashed when followed) */
+.xref .xref-letters { font-style: inherit; }
+/* A followed reference's panel: its part of the legend lit, its label ringed (panelrefs.js); a figure
+   without panels ringed whole. Held at full strength, then faded over the last 0.8 s of its 4 s
+   (panelrefs.js FLASH_MS: change them together) */
+.panel-flash { background: var(--accent-soft); border-radius: 2px; animation: panel-part 4s ease-out forwards; }
+.panel-flash.panel-flash-label { box-shadow: 0 0 0 2px var(--accent); animation: panel-flash 4s ease-out forwards, panel-part 4s ease-out forwards; }
+.prose-figure.panel-flash { box-shadow: 0 0 0 2px var(--accent); animation: panel-flash 4s ease-out forwards; background: none; border-radius: 4px; }
+@keyframes panel-flash { 0%, 80% { box-shadow: 0 0 0 2px var(--accent); } 100% { box-shadow: 0 0 0 2px transparent; } }
+@keyframes panel-part { 0%, 80% { background: var(--accent-soft); } 100% { background: transparent; } }
+/* …and on the typeset pages (panes.js markSpot), and the label on the picture (app.js flashFigureSpot) */
+.page-mark { position: absolute; pointer-events: none; background: rgba(43, 95, 199, .2); outline: 1.5px solid rgba(43, 95, 199, .85);
+  outline-offset: .5px; border-radius: 2px; animation: page-mark 4s ease-out forwards; }
+@keyframes page-mark { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+.panel-spot { position: absolute; width: 22px; height: 22px; margin: -6px 0 0 -6px; border: 3px solid var(--accent); border-radius: 50%;
+  pointer-events: none; animation: panel-spot 4s ease-out forwards; }
+@keyframes panel-spot { 0% { transform: scale(1.8); opacity: 0; } 8%, 80% { transform: scale(1); opacity: 1; } 100% { opacity: 0; } }
+.footnote { display: inline-block; position: relative; cursor: pointer; }
+.footnote::after { content: counter(prose-footnote); vertical-align: super; font-size: 70%; color: var(--link); counter-increment: prose-footnote; }
+.footnote-editor { position: absolute; top: 1.6em; left: -10em; width: 22em; background: var(--surface); border: 1px solid var(--line-color); box-shadow: 0 6px 20px rgba(0, 0, 0, .15); border-radius: 6px; padding: 6px 10px; z-index: 30; font-size: .9em; cursor: text; text-align: left; white-space: normal; }
+.footnote-editor .ProseMirror { padding: 0; min-height: 0; box-shadow: none !important; background: transparent; }
+.page-break { border-top: 1px dashed var(--ink-3); text-align: center; font: 11px var(--ui); color: var(--ink-3); margin: 1em 0; user-select: none; }
+.page-break.selected { border-top-color: var(--accent); color: var(--accent); }
+
+/* Comments and tracked changes */
+.ProseMirror span.comment { background: var(--comment); border-bottom: 2px solid var(--comment-line); }
+.ProseMirror ins { color: var(--ins); text-decoration: underline; text-decoration-color: var(--ins); }
+.ProseMirror del { color: var(--del); text-decoration: line-through; }
+.comment-card { position: absolute; left: 0; width: 100%; background: var(--surface); border: 1px solid var(--line-color); border-radius: 8px; padding: 8px 10px; box-shadow: 0 1px 3px rgba(0, 0, 0, .08); font-size: 12.5px; transition: top .12s; }
+/* (the active card, level with its words: a thick yellow edge, over any card it overlaps) */
+.comment-card.active { border-color: var(--comment-line); box-shadow: inset 4px 0 0 var(--comment-line), 0 2px 10px rgba(0, 0, 0, .12); z-index: 2; }
+/* (the card being typed in is over every other card, active or not: one under it would show its words over what's typed) */
+.comment-card:focus-within { z-index: 3; }
+.comment-msg + .comment-msg { border-top: 1px solid var(--line-soft); margin-top: 6px; padding-top: 6px; }
+.comment-who { font-weight: 600; display: flex; justify-content: space-between; gap: 6px; }
+.comment-who span { font-weight: 400; color: var(--ink-2); font-size: 11px; }
+.comment-text { white-space: pre-wrap; margin-top: 2px; }
+/* (a box as tall as its words, growing as they're typed, as Word's and Google Docs' do: one that
+   scrolled blurred the whole column, scaled to the page's zoom, until it stopped: editor/src/boxgrow.js) */
+.comment-card textarea { width: 100%; margin-top: 6px; resize: none; overflow: hidden; font: inherit; border: 1px solid var(--line-color); border-radius: 5px; padding: 4px 6px; }
+.comment-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 5px; }
+.comment-actions button, .comments-resolved { border: 1px solid var(--line-color); background: var(--surface); border-radius: 5px; padding: 2px 8px; font-size: 11.5px; }
+.comment-actions .post { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.comment-card.resolved { opacity: .7; }
+.comment-image { display: block; max-width: 100%; margin: 4px 0 2px; border-radius: 4px; background: var(--figure-bg); border: 1px solid var(--line-soft); }
+.comment-text.handwriting { font-style: italic; }
+.comments-resolved { position: absolute; left: 0; color: var(--ink-2); }
+/* (what a comment was on: typed over, "was: …"; its words deleted, a detached card: comments.js) */
+.comment-note { font-size: 11.5px; color: var(--ink-2); margin-bottom: 4px; }
+.comment-note i { color: var(--ink); }
+.comment-card.detached { border-style: dashed; }
+.comment-card.detached .comment-detached { color: var(--ink); font-weight: 600; }
+.comment-actions .attach { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+/* (only the active card shows its reply box and buttons, as in Google Docs: the others show the
+   thread alone, about half as tall; a reply typed and not posted is kept, and the card says so; on
+   hover, a small Reply makes it active with its box ready. A new comment not posted yet keeps its box) */
+.comment-card:not(.active):not(.empty) > textarea, .comment-card:not(.active):not(.empty) > .comment-actions,
+.comment-card:not(.active):not(.empty) > .box-ghost, .comment-card:not(.active):not(.empty) > .box-spell { display: none !important; }
+.comment-card.has-draft:not(.active)::after { content: "Reply not posted yet"; display: block; margin-top: 3px; font-size: 11px; font-style: italic; color: var(--ink-2); }
+.comment-hover-reply { display: none; position: absolute; right: 6px; bottom: 5px; border: 0; background: var(--surface); color: var(--accent); font-size: 11.5px; padding: 1px 5px; border-radius: 4px; cursor: pointer; }
+.comment-card:not(.active):hover > .comment-hover-reply { display: block; }
+.comment-hover-reply:hover { text-decoration: underline; }
+/* (your own messages: Edit under their words, and Delete on a reply, on the active card only; one being
+   edited shows a box with Save and Cancel in place of its words, kept when another card is made
+   active, the card then saying so; an edited message a quiet "edited" under it, when in its tooltip) */
+.comment-msg-foot { display: flex; gap: 6px; align-items: baseline; font-size: 11px; margin-top: 1px; }
+.comment-msg-tools { margin-left: auto; display: none; gap: 8px; }
+.comment-card.active .comment-msg-tools { display: flex; }
+.comment-msg-tool { border: 0; background: none; color: var(--accent); font-size: 11px; padding: 0; cursor: pointer; }
+.comment-msg-tool:hover { text-decoration: underline; }
+.comment-edited { color: var(--ink-2); font-style: italic; }
+.comment-card.active .comment-msg.editing > .comment-text { display: none; }
+.comment-editing textarea { margin-top: 4px; }
+.comment-card:not(.active) .comment-editing { display: none !important; }
+.comment-actions .edit-save { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.comment-card.has-edit-draft:not(.active)::after { content: "Edit not saved yet"; display: block; margin-top: 3px; font-size: 11px; font-style: italic; color: var(--ink-2); }
+.comment-card.has-edit-draft.has-draft:not(.active)::after { content: "Edit and reply not saved yet"; }
+
+/* Page breaks from the typeset pages: dotted lines (Pages Beside) or separate sheets (Print Layout) */
+.pb { user-select: none; text-indent: 0; }
+.pb-draft { display: block; border-top: 1.5px dotted var(--ink-3); margin: 2px 0; height: 0; position: relative; line-height: 0; }
+.pb-draft span { position: absolute; right: 0; top: -9px; background: var(--page); padding: 0 4px; font: 10px/14px var(--ui); color: var(--ink-3); }
+.pb-print { display: block; margin-left: calc(-1 * var(--ml, 25mm) - 14px); margin-right: calc(-1 * var(--mr, 25mm) - 14px); line-height: 0; }
+.pb-print .pb-filler { height: 0; }
+.pb-print .pb-bottom { height: var(--mb, 25mm); margin: 0 14px; background: var(--page); box-shadow: 0 2px 2px -1px rgba(0, 0, 0, .18); }
+.pb-print .pb-gap { height: 18px; background: var(--desk); }
+/* A two-column page's second column, where it starts (the typing view stays one column): pages.js */
+.pb-col { display: block; height: 0; border-top: 1px dashed color-mix(in srgb, var(--ink-3) 45%, transparent); margin: 1px 0; position: relative; line-height: 0; user-select: none; text-indent: 0; }
+.pb-col span { position: absolute; right: 0; top: -7px; background: var(--page); padding: 0 4px; font: 9px/12px var(--ui); color: var(--ink-3); opacity: .75; }
+.pb-print .pb-top { height: var(--mt, 25mm); margin: 0 14px; background: var(--page); box-shadow: 0 -1px 2px -1px rgba(0, 0, 0, .12); }
+/* Print Layout's moved figures (awayfigs.js): a slim bar where one is typed; on the sheet of the page it
+   prints on, an outlined band of its printed height; its picture in the desk left of that sheet */
+.prose-figure > .figure-away { display: none; }
+body.layout-print .prose-figure.fig-away { margin: .3em 0 .55em; }
+body.layout-print .prose-figure.fig-away > :is(.figure-art, .figure-meta, .figure-caption) { display: none; }
+body.layout-print .prose-figure.fig-away > .figure-away { display: flex; align-items: center; gap: 6px; font: 11.5px/1.5 var(--ui); color: var(--ink-2);
+  border: 1px dashed var(--accent-line); border-radius: 4px; padding: 2px 8px; background: var(--accent-faint); cursor: pointer; text-align: left;
+  text-indent: 0; white-space: nowrap; user-select: none; }
+body.layout-print .prose-figure.fig-away > .figure-away:hover { background: var(--accent-veil); }
+.figure-away b { color: var(--ink); font-weight: 600; flex: none; }
+.figure-away-legend { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); }
+.figure-away-legend:not(:empty)::before { content: "· "; }
+.figure-away .figure-crop-switch { flex: none; }
+.figure-away-icon { flex: none; width: 13px; height: 10px; border: 1.2px solid var(--accent); border-radius: 2px; background: linear-gradient(135deg, transparent 55%, var(--accent-line) 55%); }
+.pb-edge { user-select: none; text-indent: 0; line-height: 0; }
+.pb-band { position: relative; box-sizing: border-box; margin: 0 calc(var(--mr, 25mm) + 14px) 0 calc(var(--ml, 25mm) + 14px); border: 1.5px dashed var(--accent-half);
+  border-radius: 3px; background: var(--accent-faint); display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; }
+.pb-edge .pb-band { margin: 0; }
+.pb-band:hover { background: var(--accent-veil); }
+.pb-band-text { font: 12px/1.4 var(--ui); color: var(--accent-ink); text-align: center; padding: 0 8px; }
+.pb-band-text span { color: var(--ink-3); }
+.pb-rail { position: absolute; top: 0; bottom: 0; right: calc(100% + var(--ml, 25mm) + var(--away-gap, 22px)); width: var(--away-w, 196px); }
+.pb-thumb { position: sticky; top: calc(10px / var(--away-z, 1)); line-height: 1.35; }
+.pb-thumb-cap { font: calc(11px / var(--away-z, 1)) / 1.35 var(--ui); color: var(--ink-2); margin-bottom: calc(3px / var(--away-z, 1));
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.pb-thumb-cap b { color: var(--ink); }
+.pb-thumb-clip { position: relative; overflow: hidden; background: var(--figure-bg); box-shadow: 0 1px 4px rgba(0, 0, 0, .28); }
+.pb-thumb-clip img { display: block; max-width: none; }
+.pb-thumb:hover .pb-thumb-clip { outline: calc(2px / var(--away-z, 1)) solid var(--accent); }
+/* (a short dashed line from the picture to its sheet's edge, level with the band's top or bottom) */
+.pb-thumb::after { content: ""; position: absolute; left: 100%; width: var(--away-gap, 22px); top: calc(7px / var(--away-z, 1)); border-top: calc(1.5px / var(--away-z, 1)) dashed var(--accent-half); }
+body.layout-print .ProseMirror { background: var(--page); }
+
+/* 4. Status bar */
+#status { display: flex; gap: 14px; align-items: center; padding: 4px 12px; background: var(--chrome); border-top: 1px solid var(--line-color); font-size: 12px; color: var(--ink-2); white-space: nowrap; overflow: hidden; }
+#status .error { color: var(--del); }
+#status button { border: 0; background: none; padding: 1px 6px; border-radius: 4px; color: inherit; }
+#status button:hover { background: var(--chrome-2); }
+#status .status-track.on { background: var(--accent-soft); color: var(--accent-ink); }
+#status .zoom { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+#status .status-parts { display: contents; }
+#status .zoom-track { position: relative; display: flex; align-items: center; }
+#status .zoom-track input { width: 110px; margin: 0; accent-color: var(--accent); }
+#status .zoom-mark { position: absolute; left: 50%; top: -1px; width: 7px; height: 5px; margin-left: -3.5px; cursor: pointer; border-left: 3.5px solid transparent; border-right: 3.5px solid transparent; border-top: 4px solid var(--ink-2); box-sizing: border-box; }
+/* (the percentage: labapp's zoom box, zoombox.css; its ▾ without the status bar's buttons' padding) */
+#status .zoom-pct .labapp-zoombox-field { width: 46px; }
+#status .zoom-pct .labapp-zoombox-arrow { padding: 0; }
+.zoom-box .zoom-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin-bottom: 12px; }
+.zoom-box .zoom-percent input { width: 64px; }
+
+/* 5. Dialogs */
+dialog.prose-dialog { border: 0; border-radius: 12px; padding: 18px 20px 14px; box-shadow: 0 20px 60px rgba(0, 0, 0, .3); max-width: 92vw; max-height: 86vh; overflow: auto; }
+dialog.prose-dialog::backdrop { background: rgba(30, 30, 40, .25); }
+/* A dialog moves by its title (dragdialog.js); once moved, the document behind it isn't dimmed */
+dialog[open] h2 { cursor: move; user-select: none; -webkit-user-select: none; }
+dialog.dialog-moved::backdrop { background: transparent; }
+dialog.prose-dialog h2 { margin: 0 0 10px; font-size: 15px; }
+dialog.prose-dialog h3 { font-size: 13px; margin: 14px 0 6px; }
+dialog.prose-dialog p { margin: 0 0 8px; color: var(--ink); }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.dialog-buttons button, .prose-dialog button { border: 1px solid var(--line-color); background: var(--surface); border-radius: 6px; padding: 5px 14px; }
+.dialog-buttons button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.prose-dialog input[type=text], .prose-dialog input[type=search], .prose-dialog input:not([type]) { width: 100%; padding: 6px 8px; border: 1px solid var(--line-color); border-radius: 6px; font: inherit; }
+.field { display: block; margin-bottom: 8px; color: var(--ink-2); font-size: 12px; }
+.field input { margin-top: 4px; color: var(--ink); }
+.hint, .muted { color: var(--ink-2); font-size: 12px; }
+.docinfo .row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+.docinfo .row input { flex: 1; }
+.docinfo .row .aff, .docinfo .row .id { flex: 0 0 90px; }
+.docinfo label { white-space: nowrap; font-size: 12px; }
+.docinfo .row.author-more { margin: -2px 0 10px 0; }
+.docinfo .short-count { white-space: nowrap; }
+/* Layout ▸ Statements; Review ▸ Submission Form, Compare Journals, Main or Supplement, Figure Sizes (resubmit.js) */
+.statements-form, .submit-form, .compare-journals, .figure-fit, .move-items { max-height: 70vh; overflow-y: auto; padding-right: 6px; }
+.statements-form fieldset { border: 1px solid var(--line-color); border-radius: 6px; margin: 10px 0 0; padding: 8px 10px; }
+.statements-form legend { font-weight: 600; padding: 0 4px; }
+.statements-form .note, .submit-form .note, .compare-journals .note, .figure-fit .note, .move-items .note { color: var(--ink-2); font-size: 11.5px; }
+.statements-form fieldset > label { display: inline-block; margin: 2px 14px 4px 0; }
+.st-area { display: block !important; margin: 6px 0 0 !important; }
+.st-area textarea { display: block; width: 100%; margin-top: 2px; }
+.st-grid-wrap { overflow-x: auto; margin: 4px 0; }
+.st-grid { border-collapse: collapse; font-size: 12px; }
+.st-grid th, .st-grid td { padding: 1px 6px; text-align: center; }
+.st-grid td:first-child { text-align: left; white-space: nowrap; }
+.st-grid tr:hover td { background: var(--hover); }
+.st-grant { display: flex; gap: 6px; margin: 3px 0; }
+.st-grant .funder { flex: 3; } .st-grant .number { flex: 2; } .st-grant .recipient { flex: 1; }
+.submit-form h3 { margin: 12px 0 4px; font-size: 13px; }
+.sf-row { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid var(--line-color); }
+.sf-label { flex: 0 0 190px; font-weight: 600; font-size: 12px; }
+.sf-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow: hidden; font-size: 12px; max-height: 4.5em; }
+.compare-journals table, .figure-fit table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+.compare-journals th, .compare-journals td, .figure-fit th, .figure-fit td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line-color); }
+.compare-journals ul { margin: 0; padding-left: 16px; }
+.compare-journals .cj-work { font-size: 18px; font-weight: 600; text-align: center; }
+.compare-journals tr.cj-current td { background: var(--hover); }
+.figure-fit tr.ff-bad td:nth-child(3) { color: #B3261E; }
+.move-items h3 { margin: 12px 0 4px; font-size: 13px; }
+.move-items .journal-list { max-height: 24vh; }
+.cite-picker .cite-sources { font-size: 11.5px; color: var(--ink-2); margin: 6px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (the list keeps one size, the Citing line its room: nothing in the dialog moves while you aim) */
+.cite-results { height: min(46vh, 420px); overflow-y: auto; border: 1px solid var(--line-color); border-radius: 6px; }
+.cite-row.marked { box-shadow: inset 3px 0 0 var(--accent); }
+.cite-row.pressed { background: var(--accent-soft); }
+.cite-wait { padding: 8px 10px; color: var(--ink-2); font-size: 11.5px; }
+.cite-hint { font-size: 11px; color: var(--ink-2); margin-top: 4px; }
+.cite-head { font-size: 11px; font-weight: 600; color: var(--ink-2); padding: 6px 10px 2px; text-transform: uppercase; letter-spacing: .04em; }
+.cite-row { padding: 6px 10px; border-top: 1px solid var(--line-soft); cursor: default; }
+.cite-row:hover { background: var(--hover); }
+.cite-row.chosen { background: var(--accent-soft); }
+.cite-title { font-weight: 500; }
+.cite-meta { font-size: 11.5px; color: var(--ink-2); }
+.cite-src { float: right; font-size: 10.5px; background: var(--chrome); padding: 0 5px; border-radius: 4px; }
+.cite-empty { padding: 12px; color: var(--ink-2); }
+.cite-chosen { margin-top: 8px; font-size: 12px; min-height: 1.6em; white-space: nowrap; overflow-x: auto; }
+.cite-chosen .chip { background: var(--accent-soft); border-radius: 10px; padding: 1px 8px; margin-right: 4px; cursor: pointer; }
+.xref-row { display: block; padding: 5px 2px; }
+.fatal { position: fixed; inset: 40% 20% auto; background: var(--surface); border: 1px solid var(--del); padding: 16px; border-radius: 8px; }
+
+/* 6. Find bar */
+#find-bar { position: absolute; top: 8px; right: 320px; z-index: 40; display: flex; flex-direction: column; gap: 5px; background: var(--surface); border: 1px solid var(--line-color); border-radius: 8px; padding: 6px; box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }
+#find-bar[hidden], #find-bar .replace-row[hidden], #find-bar .find-options[hidden] { display: none; }
+#find-bar .find-row, #find-bar .replace-row { display: flex; gap: 4px; align-items: center; }
+#find-bar input[type=search], #find-bar input[type=text] { width: 220px; border: 1px solid var(--line-color); border-radius: 5px; padding: 4px 6px; font: inherit; }
+#find-bar button { border: 1px solid var(--line-color); background: var(--surface); border-radius: 5px; padding: 2px 8px; }
+#find-bar .find-options { display: flex; align-items: center; gap: 6px; }
+#find-bar .find-options select, #find-bar .replace-row select { font: 12px var(--ui); height: 24px; border: 1px solid var(--line-color); border-radius: 5px; background: var(--surface); color: var(--ink); }
+#find-bar .find-help { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 9px; border: 1px solid var(--line-color); font-size: 11px; color: var(--ink-2); cursor: help; }
+#find-bar button.find-more.on, #find-bar button.find-toggle.on { background: var(--accent-soft); border-color: var(--accent-line); }
+#find-bar .find-info.none { color: var(--bad); }
+#find-bar .find-info { color: var(--ink-2); font-size: 12px; min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+#find-bar .find-info.none { color: var(--del); }
+#find-bar .find-opt { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+/* Find's matches: green (View ▸ Highlights; editor/src/markcolours.js), unlike comments' yellow, each
+   outlined so one inside a comment still shows as a match, the comment's underline still under it */
+.ProseMirror .find-match { background: var(--find); border-radius: 2px; box-shadow: inset 0 0 0 1px var(--find-line); }
+.ProseMirror .find-match.find-current { background: var(--find-current); box-shadow: inset 0 0 0 1.5px var(--find-line); }
+#main { position: relative; }
+
+/* 7. Dropdowns in the ribbon, and the journal chooser */
+.ribbon-items.rows { flex-direction: column; align-items: stretch; gap: 4px; max-width: none; }
+.ribbon-row { display: flex; gap: 3px; align-items: center; }
+.ribbon-select { font: 12px var(--ui); height: 24px; border: 1px solid var(--line-color); border-radius: 5px; background: var(--surface); padding: 0 4px; }
+.ribbon-select:focus { outline: 2px solid var(--accent-soft); }
+.journal-picker input[type=search] { margin-bottom: 8px; }
+.journal-list { max-height: 50vh; overflow-y: auto; border: 1px solid var(--line-color); border-radius: 6px; }
+.journal-group { font-size: 11px; font-weight: 600; color: var(--ink-2); padding: 6px 10px 2px; text-transform: uppercase; letter-spacing: .04em; }
+.journal-row { display: flex; gap: 8px; align-items: baseline; padding: 5px 10px; cursor: default; }
+.journal-row:hover { background: var(--hover); }
+.journal-row .note { color: var(--ink-2); font-size: 11.5px; }
+/* My Journals (Layout ▸ Journal ▸ My Journals…): the list, and the form for one journal */
+.my-journal { justify-content: space-between; align-items: center; }
+.my-journal-buttons { display: flex; gap: 6px; flex: none; }
+.my-journal-form { max-height: 68vh; overflow-y: auto; padding-right: 6px; }
+.my-journal-form fieldset { border: 1px solid var(--line-color); border-radius: 6px; margin: 10px 0 0; padding: 8px 10px; }
+.my-journal-form legend { font-weight: 600; padding: 0 4px; }
+.my-journal-form fieldset label { display: inline-block; margin: 3px 14px 3px 0; }
+.my-journal-form .note { color: var(--ink-2); font-size: 11.5px; margin: 4px 0 0; }
+.my-journal-width { margin: 3px 0; }
+.my-journal-limits label { min-width: 13em; }
+.latex-why { white-space: pre-wrap; font-size: 11.5px; background: var(--hover); padding: 6px 8px; border-radius: 6px; }
+#status .status-journal { font-weight: 500; }
+/* (whose font the text is in: the journal's, or his own, marked as Track Changes: On is) */
+#status .status-font.own { background: var(--accent-soft); color: var(--accent-ink); }
+.whole-font-row { display: flex; gap: 16px; align-items: center; margin: 10px 0; }
+.whole-font-row select.wf-font { min-width: 200px; }
+
+/* 8. Figures cropped to their drawing, or by hand (the whole page with the cut-off parts greyed,
+   handles on the frame as in Word, and a bar of millimetres below) */
+.prose-figure .figure-clip { overflow: hidden; flex: none; background: var(--figure-bg); }   /* (on white, as printed, on a dark page too) */
+.prose-figure .figure-clip img { display: block; }
+.figure-crop-switch { color: var(--accent-ink); text-decoration: none; border-bottom: 1px dotted var(--accent-line); cursor: pointer; }
+.prose-figure.cropping .figure-clip { overflow: visible; position: relative; outline: none; }
+.figure-crop-layer { position: absolute; inset: 0; }
+.crop-dim { position: absolute; background: rgba(28, 28, 32, .5); pointer-events: none; }
+.crop-frame { position: absolute; outline: 1px solid rgba(0, 0, 0, .85); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .85); }
+.crop-handle { position: absolute; z-index: 1; }
+.crop-handle::after { content: ""; position: absolute; background: #111; box-shadow: 0 0 0 1px #fff; }
+.crop-handle.n, .crop-handle.s { left: 0; right: 0; height: 12px; cursor: ns-resize; }
+.crop-handle.n { top: -6px; }
+.crop-handle.s { bottom: -6px; }
+.crop-handle.e, .crop-handle.w { top: 0; bottom: 0; width: 12px; cursor: ew-resize; }
+.crop-handle.w { left: -6px; }
+.crop-handle.e { right: -6px; }
+.crop-handle.n::after, .crop-handle.s::after { left: 50%; top: 4px; width: 22px; height: 4px; margin-left: -11px; }
+.crop-handle.e::after, .crop-handle.w::after { top: 50%; left: 4px; width: 4px; height: 22px; margin-top: -11px; }
+.crop-handle.nw, .crop-handle.ne, .crop-handle.sw, .crop-handle.se { width: 18px; height: 18px; z-index: 2; }
+.crop-handle.nw { left: -6px; top: -6px; cursor: nwse-resize; }
+.crop-handle.se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.crop-handle.ne { right: -6px; top: -6px; cursor: nesw-resize; }
+.crop-handle.sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.crop-handle.nw::after, .crop-handle.ne::after, .crop-handle.sw::after, .crop-handle.se::after {
+  width: 10px; height: 10px; background: none; box-shadow: none; border: 0 solid #111;
+  filter: drop-shadow(0 0 .7px #fff) drop-shadow(0 0 .7px #fff); }
+.crop-handle.nw::after { left: 4px; top: 4px; border-left-width: 4px; border-top-width: 4px; }
+.crop-handle.ne::after { right: 4px; top: 4px; border-right-width: 4px; border-top-width: 4px; }
+.crop-handle.sw::after { left: 4px; bottom: 4px; border-left-width: 4px; border-bottom-width: 4px; }
+.crop-handle.se::after { right: 4px; bottom: 4px; border-right-width: 4px; border-bottom-width: 4px; }
+.figure-crop-bar { display: inline-flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 10px;
+  margin-top: 6px; padding: 5px 10px; background: var(--hover); border: 1px solid var(--line-color); border-radius: 6px; color: var(--ink); }
+.figure-crop-bar .crop-title { font-weight: 600; }
+.figure-crop-bar label { white-space: nowrap; }
+.figure-crop-bar input[type=number] { width: 54px; font: inherit; padding: 1px 3px; -webkit-user-select: text; user-select: text; }
+.figure-crop-bar .crop-size { color: var(--ink-3); }
+.figure-crop-bar button { font: inherit; padding: 2px 9px; border: 1px solid var(--line-color); border-radius: 5px; background: var(--surface); cursor: default; }
+.figure-crop-bar button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+
+/* 9. Rename, recovering unsaved changes, and versions */
+.prose-dialog .dialog-error { color: var(--del); margin: 4px 0 0; }
+.rename-row { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.rename-row input { flex: 1; }
+.recovery-row, .version-row { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-top: 1px solid var(--line-color); }
+.recovery-row:last-of-type { border-bottom: 1px solid var(--line-color); }
+.recovery-what { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.recovery-what .note, .version-row .note { color: var(--ink-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recovery-actions, .version-actions { display: flex; gap: 6px; flex: none; }
+.versions-scroll { max-height: 52vh; overflow-y: auto; border: 1px solid var(--line-color); border-radius: 6px; }
+.versions-day { font-size: 11px; font-weight: 600; color: var(--ink-2); padding: 8px 10px 3px; text-transform: uppercase; letter-spacing: .04em; }
+.version-row { border-top: none; padding: 4px 10px; }
+.version-row:hover { background: var(--hover); }
+.version-time { width: 72px; flex: none; font-variant-numeric: tabular-nums; }
+.version-row .note { flex: 1; min-width: 0; }
+.version-row.named .version-label { color: var(--accent-ink); }
+.versions-filter { display: flex; gap: 6px; align-items: center; margin: 0 0 6px; font-size: 12.5px; }
+.recovery-actions button, .version-actions button { font: inherit; font-size: 12px; padding: 2px 9px; }
+
+/* 10. The export panel: a progress bar that fills step by step, then the "Exported" message */
+.export-panel .export-file { margin: 0 0 10px; color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
+.export-bar { height: 8px; border-radius: 4px; background: var(--chrome-2); overflow: hidden; }
+.export-fill { height: 100%; width: 0; border-radius: 4px; background: var(--accent); }
+/* The bar slides between steps only in a window on screen: WebKit holds animations in a hidden one */
+.export-panel.animate .export-fill { transition: width .25s ease-out; }
+.export-panel .export-step { margin: 8px 0 0; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; min-height: 1.4em; }
+.export-panel.done .export-fill { background: var(--good-strong); }
+.export-panel.failed .export-fill { background: var(--del); }
+.export-panel.failed .export-step { color: var(--del); white-space: pre-wrap; }
+.export-panel .export-notes p { margin: 8px 0 0; }
+/* A warning keeps the panel open (exportdone.js), in Check's warning colour */
+.export-panel .export-notes p.warning { color: var(--warn); }
+/* A plain success fades as it closes by itself (with reduced motion it just closes) */
+.export-panel.fading, .export-panel.fading::backdrop { opacity: 0; transition: opacity .25s ease-in; }
+
+/* 11. Paperpile's citations from Google Docs: the report after an import */
+.paperpile-report h3 { margin: 14px 0 4px; }
+.paperpile-report .pp-group { border: 1px solid var(--line-color); border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+.paperpile-report .pp-label { font-weight: 600; margin-bottom: 4px; }
+.paperpile-report .pp-label .note, .paperpile-report .pp-missing .note { font-weight: normal; color: var(--ink-2); }
+.paperpile-report .pp-choice { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+.paperpile-report .pp-context { color: var(--ink-2); font-size: 12px; font-style: italic; }
+.paperpile-report select { width: 100%; font: inherit; padding: 3px 4px; }
+.paperpile-report .pp-missing { margin: 4px 0; padding-left: 18px; }
+.paperpile-report .pp-missing li { margin: 2px 0; }
+
+/* 12. References ▸ Sources: the BibTeX link's state and Update Now */
+.sources .pp-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+.sources .pp-row .pp-status { margin: 0; flex: 1; }
+
+/* 13. Sync Zotero and Paperpile */
+.sync-plan h3 { margin: 14px 0 4px; }
+.sync-plan .sync-some { margin: 4px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 12px; }
+.sync-plan .sync-some li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 14. Insert ▸ Symbol */
+.symbols .sym-search { margin-bottom: 6px; }
+.symbols .sym-group[hidden], .symbols .sym[hidden] { display: none; }
+.symbols h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); margin: 10px 0 4px; }
+.symbols .sym-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 3px; }
+.symbols .sym { font: 17px "Times New Roman", serif; padding: 4px 0; border: 1px solid var(--line-color); border-radius: 5px; background: var(--surface); }
+.symbols .sym:hover { background: var(--accent-soft); border-color: var(--accent-line); }
+.sources .check { display: flex; gap: 6px; align-items: flex-start; font-size: 12.5px; }
+
+/* 15. The Format Painter's pointer */
+.ProseMirror.painting, .ProseMirror.painting * { cursor: copy !important; }
+
+/* 16. The right-click menu (contextmenu.js), drawn as a Mac menu */
+.context-menu { position: fixed; z-index: 1000; min-width: 200px; max-width: 320px; padding: 5px;
+  background: var(--menu); border: .5px solid var(--menu-border); border-radius: 7px; box-shadow: 0 8px 26px rgba(0, 0, 0, .2);
+  font: 13px var(--ui); color: var(--ink); user-select: none; -webkit-user-select: none; }
+.context-menu .cm-item { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 24px;
+  padding: 3px 10px; border: 0; border-radius: 4px; background: none; font: inherit; color: inherit; text-align: left; cursor: default; }
+.context-menu .cm-item span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-menu .cm-item:not([disabled]):hover, .context-menu .cm-item:not([disabled]):focus { background: var(--accent); color: var(--on-accent); outline: none; }
+.context-menu .cm-item:not([disabled]):hover .cm-keys, .context-menu .cm-item:not([disabled]):focus .cm-keys { color: rgba(255, 255, 255, .85); }
+.context-menu .cm-item[disabled] { color: var(--ink-3); }
+.context-menu .cm-bold { font-weight: 600; }
+.context-menu .cm-keys { color: var(--ink-2); font-size: 12px; }
+.context-menu .cm-sep { height: 1px; margin: 5px 10px; background: var(--line-color); }
+
+/* 17. Navigation: dragging a section (the line where it will go) */
+.nav-item[draggable="true"] { cursor: grab; }
+.nav-item.nav-moving { opacity: .45; }
+.nav-item.nav-drop, .nav-end.nav-drop { box-shadow: 0 -2px 0 var(--accent); border-radius: 0 0 5px 5px; }
+.nav-end { height: 24px; }
+
+/* 18. Numbered headings: the number before each (headings.js) */
+.ProseMirror h2[data-num]::before, .ProseMirror h3[data-num]::before, .ProseMirror h4[data-num]::before {
+  content: attr(data-num); margin-right: .55em; font-variant-numeric: tabular-nums; }
+
+/* 19. Table of Contents, List of Figures, List of Tables (kept up to date) */
+.prose-toc { margin: 1.2em 0; padding: 4px 0; border-radius: 4px; cursor: default; user-select: none; -webkit-user-select: none; }
+.prose-toc.selected { outline: 2px solid var(--accent); outline-offset: 4px; }
+.prose-toc .toc-title { font-weight: bold; font-size: 1.15em; margin-bottom: .6em; }
+.prose-toc .toc-entry { display: flex; align-items: baseline; gap: .4em; padding: 1px 0; cursor: pointer; }
+.prose-toc .toc-entry:hover .toc-text { color: var(--accent); text-decoration: underline; }
+.prose-toc .toc-l2 { padding-left: 1.5em; }
+.prose-toc .toc-l3 { padding-left: 3em; }
+.prose-toc .toc-num { flex: none; min-width: 1.6em; }
+.prose-toc .toc-text { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prose-toc .toc-dots { flex: 1 1 2em; border-bottom: 1px dotted var(--ink-3); transform: translateY(-.25em); min-width: 1.5em; }
+.prose-toc .toc-page { flex: none; font-variant-numeric: tabular-nums; }
+.prose-toc .toc-empty { color: var(--ink-2); font-style: italic; }
+
+/* 20. Word Count: each part against the journal's limits; the status bar's count */
+.wordcount .wc-total { margin: 0 0 8px; color: var(--ink-2); }
+.wc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.wc-table th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 11.5px; padding: 4px 6px; border-bottom: 1px solid var(--line-color); }
+.wc-table td { padding: 5px 6px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+.wc-table .wc-n { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wc-table .wc-unit { color: var(--ink-2); font-size: 11.5px; }
+/* (the count the switch chooses, against the limits, in ink; the other, for comparison, paler) */
+.wc-table:not(.with-cites) td.wc-on, .wc-table.with-cites td.wc-off { color: var(--ink-2); }
+.wc-table:not(.with-cites) th.wc-off, .wc-table.with-cites th.wc-on { color: var(--ink); }
+.wordcount .wc-switch { display: block; margin: 0 0 8px; }
+.wc-table .wc-limit { width: 76px; }
+.wc-table .wc-ch { color: var(--ink-2); }
+.wc-tag { font-size: 11px; border-radius: 4px; padding: 1px 5px; margin-left: 4px; white-space: nowrap; }
+.wc-tag.unconfirmed { background: var(--warn-soft); color: var(--warn); }
+.wc-tag.mine { background: var(--accent-soft); color: var(--accent); }
+.wc-over { color: var(--bad); font-weight: 600; white-space: nowrap; }
+.wc-near { color: var(--warn); white-space: nowrap; }
+.wc-ok { color: var(--good); }
+.status-words { background: none; border: 0; font: inherit; color: inherit; padding: 0; cursor: pointer; }
+.status-words:hover { text-decoration: underline; }
+.status-words.over { color: var(--bad); }
+
+/* 21. Markup views (Review ▸ Markup) and Reviewers */
+body.markup-simple .ProseMirror ins, body.markup-none .ProseMirror ins { color: inherit; text-decoration: none; }
+body.markup-simple .ProseMirror del, body.markup-none .ProseMirror del { display: none !important; }
+body.markup-original .ProseMirror ins { display: none !important; }
+body.markup-original .ProseMirror del { color: inherit; text-decoration: none; }
+body.markup-simple .ProseMirror :is(p, h2, h3, h4):has(ins, del) { border-left: 2px solid var(--del); margin-left: -16px; padding-left: 14px; }
+body.markup-none .ProseMirror span.comment, body.markup-original .ProseMirror span.comment { background: none !important; border-bottom: 0 !important; }
+body.markup-none #comments, body.markup-original #comments { display: none !important; }
+body.markup-original .ProseMirror { cursor: default; }
+.reviewers .rv-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line-soft); }
+.reviewers .rv-row label { flex: none; }
+.reviewers .rv-row .note { flex: 1; color: var(--ink-2); font-size: 12px; }
+.reviewers .rv-acts { display: flex; gap: 6px; }
+
+/* 22. Compare Documents */
+.compare-ask .radio { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+.compare-ask .field { margin-top: 12px; }
+
+/* 23. Response to Reviewers */
+.response-ask .rsp-letter { width: 100%; font: 12.5px var(--ui); border: 1px solid var(--line-color); border-radius: 6px; padding: 6px 8px; resize: vertical; }
+.response-ask .rsp-found { margin: 6px 0 10px; }
+.response-ask .check { display: flex; gap: 6px; align-items: center; }
+
+/* 24. The Thesaurus pane (thesauruspane.js), beside the page; the right-click menu's submenus */
+#thesaurus { width: 330px; flex: none; overflow-y: auto; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink); }
+body.show-thesaurus #thesaurus { display: flex; flex-direction: column; }
+#thesaurus .th-head { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); position: sticky; top: 0; z-index: 1; }
+#thesaurus .th-word { flex: 1; font: 14px var(--ui); padding: 4px 8px; border: 1px solid var(--line-color); border-radius: 6px; }
+#thesaurus .th-close { border: 0; background: none; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+#thesaurus .th-body { padding: 4px 12px 16px; }
+#thesaurus section { margin-top: 12px; }
+#thesaurus h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 6px 0 6px; }
+#thesaurus .th-sense { margin: 0 0 12px; }
+#thesaurus .th-pos { font-weight: 600; font-size: 12px; }
+#thesaurus .th-ex { color: var(--ink-2); font-style: italic; margin: 2px 0 4px; }
+#thesaurus .th-group { display: flex; flex-wrap: wrap; gap: 4px; margin: 3px 0; align-items: center; }
+#thesaurus .th-syn { border: 1px solid var(--line-color); background: var(--surface); border-radius: 12px; padding: 1px 9px; font: 12.5px var(--ui); color: var(--ink); cursor: pointer; }
+#thesaurus .th-syn:hover { background: var(--accent-soft); border-color: var(--accent-line); }
+#thesaurus .th-syn.core { font-weight: 600; }
+#thesaurus .th-reg { font-size: 11px; font-variant: small-caps; color: var(--ink-2); margin-left: 2px; }
+#thesaurus .th-ant { margin-top: 4px; color: var(--ink-2); font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+#thesaurus .th-src, #thesaurus .th-note, #thesaurus .th-hint { color: var(--ink-2); font-size: 11.5px; margin: 4px 0; }
+#thesaurus .th-fieldrow { display: flex; gap: 6px; align-items: center; font-size: 12px; margin-bottom: 6px; }
+#thesaurus .th-fieldrow label { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+#thesaurus .th-field { font: 12px var(--ui); padding: 3px 6px; border: 1px solid var(--line-color); border-radius: 5px; }
+#thesaurus .th-keywords { align-self: flex-end; font: 11.5px var(--ui); }
+#thesaurus .th-context { font-size: 12px; margin: 4px 0 6px; color: var(--ink-2); }
+#thesaurus .th-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 6px; align-items: center; margin: 3px 0; }
+#thesaurus .th-row.mine .th-syn { border-color: var(--accent); }
+#thesaurus .th-bar { height: 6px; background: var(--line-soft); border-radius: 3px; overflow: hidden; }
+#thesaurus .th-bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+#thesaurus .th-count { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--ink-2); min-width: 3.5em; text-align: right; }
+#thesaurus .th-eg { border: 0; background: none; color: var(--accent); font: 12px var(--ui); cursor: pointer; padding: 0 2px; }
+#thesaurus .th-examples { margin: 2px 0 8px 8px; }
+#thesaurus .th-example { font-size: 12px; margin: 4px 0; line-height: 1.35; }
+#thesaurus .th-example a { color: var(--accent); overflow-wrap: anywhere; }
+#thesaurus .th-term { margin: 0 0 10px; }
+#thesaurus .th-vocab { color: var(--ink-2); font-size: 11.5px; }
+#thesaurus .th-def { color: var(--ink-2); font-size: 12px; margin: 2px 0; }
+.context-menu .cm-arrow { color: var(--ink-2); margin-left: 12px; }
+.context-menu .cm-item.cm-sub:not([disabled]):hover .cm-arrow { color: var(--on-accent); }
+.context-menu.cm-child { z-index: 1001; }
+#thesaurus .th-group.th-more { display: none; }
+#thesaurus .th-sense.open .th-group.th-more { display: flex; }
+#thesaurus .th-showmore { border: 0; background: none; color: var(--accent); font: 12px var(--ui); cursor: pointer; padding: 2px 0; }
+
+/* 25. A dissertation (UC Davis): chapters under "Chapter N", figures' alt text */
+body.thesis .ProseMirror h2[data-num]::before { content: "Chapter " attr(data-num); display: block; font-size: .78em; margin-bottom: .35em; }
+.prose-figure .figure-alt-missing { color: var(--warn); }
+.alt-edit textarea { width: 100%; font: 13px var(--ui); border: 1px solid var(--line-color); border-radius: 6px; padding: 6px 8px; }
+.thesis-info .field { display: flex; flex-direction: column; gap: 3px; margin: 6px 0; }
+.thesis-info .field input, .thesis-info .field textarea, .thesis-info .field select { font: 13px var(--ui); padding: 4px 6px; border: 1px solid var(--line-color); border-radius: 5px; }
+.thesis-info .row { display: flex; gap: 12px; }
+.thesis-info .members { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
+.thesis-info .members input { font: 13px var(--ui); padding: 4px 6px; border: 1px solid var(--line-color); border-radius: 5px; }
+.thesis-info .check { display: flex; gap: 6px; align-items: center; margin: 10px 0; }
+
+/* 26. Switching templates (app.js changeJournal): what Apply will do, each ticked */
+.switch-list { display: flex; flex-direction: column; gap: 10px; }
+.switch-list .switch-item { display: flex; gap: 10px; align-items: flex-start; line-height: 1.4; cursor: default; }
+.switch-list .switch-item input { margin-top: 3px; flex: none; }
+.switch-list .note { color: var(--ink-3); font-size: 12px; margin: 4px 0 0; }
+.switch-list .switch-note { color: var(--ink-2); }
+.switch-list .switch-mark { flex: none; width: 13px; text-align: center; font-weight: 700; color: var(--warn); }
+.switch-list .path { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; word-break: break-all; }
+
+/* 27. A journal's structure (structure.js): parts it doesn't use greyed, headings it doesn't print marked */
+.ProseMirror .prose-unused { opacity: .42; }
+.ProseMirror .prose-unused-head::after, .ProseMirror .prose-headless::after {
+  content: attr(data-note); display: block; font: 11px var(--ui); color: var(--warn); font-weight: normal; font-style: normal;
+  letter-spacing: 0; margin-top: 2px; user-select: none; pointer-events: none;
+}
+.ProseMirror .prose-headless { color: var(--ink-faint); }
+
+/* 28. Check for Submission (checkpane.js), beside the page as the Thesaurus is */
+#check { width: 340px; flex: none; overflow-y: auto; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink); }
+body.show-check #check { display: flex; flex-direction: column; }
+#check .ck-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); position: sticky; top: 0; z-index: 1; }
+#check .ck-title { flex: 1; font-weight: 600; }
+#check .ck-close { border: 0; background: none; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+#check .ck-summary { padding: 8px 12px; font-weight: 600; border-bottom: 1px solid var(--line-color); }
+#check .ck-summary.bad { color: var(--bad); background: var(--bad-soft); }
+#check .ck-summary.meh { color: var(--warn); background: var(--warn-soft); }
+#check .ck-summary.good { color: var(--good); background: var(--good-soft); }
+#check .ck-body { padding: 4px 12px 16px; }
+#check section { margin-top: 12px; }
+#check h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 6px 0; }
+#check .ck-item { border-left: 3px solid var(--line-color); padding: 4px 0 6px 9px; margin: 0 0 10px; }
+#check .ck-item.ck-error { border-color: var(--bad); }
+#check .ck-item.ck-warning { border-color: var(--warn-line); }
+#check .ck-item.ck-note { border-color: var(--ink-3); }
+#check .ck-item p { margin: 0 0 4px; line-height: 1.35; }
+#check .ck-file { font: 11px var(--mono, ui-monospace, monospace); color: var(--ink-2); word-break: break-all; }
+#check .ck-actions { display: flex; gap: 6px; }
+#check .ck-actions button { font: 12px var(--ui); padding: 2px 8px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); cursor: pointer; }
+#check .ck-actions button.primary { background: var(--accent-strong); border-color: var(--accent-strong); color: var(--on-accent); }
+#check .ck-clear { color: var(--ink-2); line-height: 1.4; }
+
+/* 29. The Submission Package dialog */
+.package h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 12px 0 4px; }
+.package .pk-check { margin: 0 0 6px; padding: 6px 9px; border-radius: 6px; font-weight: 600; }
+.package .pk-check.bad { color: var(--bad); background: var(--bad-soft); }
+.package .pk-check.meh { color: var(--warn); background: var(--warn-soft); }
+.package .pk-check.good { color: var(--good); background: var(--good-soft); }
+.package .pk-formats { display: flex; gap: 14px; }
+.package .pk-blind { margin-top: 10px; line-height: 1.35; }
+.package .pk-what { color: var(--ink-2); line-height: 1.4; margin: 12px 0 0; }
+.package .pk-no { color: var(--ink-2); opacity: .8; font-size: 11px; }
+
+/* 30. Highlighter and font colour (colors.js): the ribbon's split buttons and the palette */
+.ribbon-split { display: inline-flex; align-items: stretch; }
+.ribbon-split .ribbon-btn .icon { position: relative; display: inline-flex; flex-direction: column; align-items: center; }
+.ribbon-split .color-bar, .minibar .mb-bar { display: block; width: 16px; height: 3px; margin-top: 1px; border-radius: 1px; background: #ff0; }
+.ribbon-split-arrow { border: 0; background: transparent; width: 14px; padding: 0; color: var(--ink-2); border-radius: 4px; cursor: default; display: inline-flex; align-items: center; justify-content: center; }
+.ribbon-split-arrow:hover { background: var(--overlay-hover); }
+.color-palette { position: fixed; z-index: 2000; background: var(--surface); border: 1px solid var(--line-color); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .18); padding: 6px; font: 12px var(--ui); color: var(--ink); width: 172px; }
+.color-palette .palette-none { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 4px 6px; border-radius: 4px; font: inherit; }
+.color-palette .palette-none:hover, .color-palette .palette-more:hover { background: var(--accent-soft); }
+.color-palette .swatches { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 4px 2px; }
+.color-palette.color .swatches { grid-template-columns: repeat(5, 1fr); }
+.color-palette .swatch { width: 26px; height: 20px; border: 1px solid rgba(0, 0, 0, .25); border-radius: 3px; padding: 0; }
+.color-palette .swatch:hover { outline: 2px solid var(--accent); outline-offset: 1px; }
+.color-palette .palette-more { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px; border-radius: 4px; }
+.color-palette .palette-more input { width: 28px; height: 20px; border: 0; padding: 0; background: none; }
+mark.hl { color: inherit; padding: 0; }
+
+/* 31. The mini toolbar (minibar.js) over text selected with the mouse */
+.minibar { position: fixed; z-index: 1500; display: none; align-items: center; gap: 1px; padding: 3px 4px; background: var(--surface);
+  border: 1px solid var(--line-color); border-radius: 9px; box-shadow: 0 4px 16px rgba(0, 0, 0, .16); font: 13px var(--ui);
+  color: var(--ink); transition: opacity .12s; user-select: none; }
+.minibar.shown { display: flex; }
+.minibar .mb-btn { min-width: 26px; height: 26px; border: 0; background: transparent; border-radius: 5px; padding: 0 3px;
+  display: inline-flex; flex-direction: column; align-items: center; justify-content: center; font-size: 13px; color: var(--ink); }
+.minibar .mb-btn svg { width: 17px; height: 17px; }
+.minibar .mb-icon { display: inline-flex; align-items: baseline; white-space: nowrap; line-height: 1; }
+.minibar .mb-icon sup, .minibar .mb-icon sub { font-size: 9px; }
+.minibar .mb-btn:hover, .minibar .mb-arrow:hover, .minibar .mb-style:hover { background: var(--overlay-hover); }
+.minibar .mb-btn.on { background: var(--accent-soft); color: var(--accent); }
+.minibar .mb-split { display: inline-flex; }
+.minibar .mb-arrow { border: 0; background: transparent; width: 12px; padding: 0; font-size: 9px; color: var(--ink-2); border-radius: 4px; }
+.minibar .mb-sep { width: 1px; height: 18px; background: var(--line-color); margin: 0 3px; }
+.minibar .mb-style { border: 0; background: transparent; height: 26px; border-radius: 5px; padding: 0 6px; font: 12px var(--ui); color: var(--ink); white-space: nowrap; }
+.mb-styles { position: fixed; z-index: 2000; background: var(--surface); border: 1px solid var(--line-color); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .18); padding: 4px; display: flex; flex-direction: column; min-width: 170px; }
+.mb-styles .mb-style-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; background: transparent;
+  padding: 5px 8px; border-radius: 5px; font: 13px var(--ui); color: var(--ink); text-align: left; }
+.mb-styles .mb-style-item:hover { background: var(--accent-soft); }
+.mb-styles kbd { font: 11px var(--ui); color: var(--ink-2); }
+
+/* 32. Files dragged in from the Finder: the whole window shows where they'll go */
+body.dropping::after { content: "Drop a Word or prose document to open it, or a PDF or picture to place it as a figure";
+  position: fixed; inset: 8px; z-index: 3000; pointer-events: none; display: flex; align-items: center; justify-content: center;
+  border: 3px dashed var(--accent); border-radius: 14px; background: var(--accent-faint); font: 600 16px var(--ui); color: var(--accent); }
+
+/* 33. A blank prose: its way in (blankhint.js) */
+.blank-hint { display: block; margin: 22px 0 8px; padding: 26px 20px; border: 1.5px dashed var(--line-color); border-radius: 12px;
+  text-align: center; font: 14px var(--ui); color: var(--ink-2); user-select: none; text-indent: 0; }
+.blank-hint .bh-text { margin: 0 0 14px; font-size: 15px; }
+.blank-hint .bh-buttons { margin: 0; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.blank-hint button { font: 13px var(--ui); padding: 7px 14px; border-radius: 7px; border: 1px solid var(--line-color); background: var(--surface); color: var(--ink); cursor: default; }
+.blank-hint button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* 34. Choosing pages of a PDF */
+.page-picker .pk-hint { margin: 0 0 10px; color: var(--ink-2); line-height: 1.4; }
+.page-picker .pk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; max-height: 60vh; overflow-y: auto; padding: 4px; }
+.page-picker .pk-thumb { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 2px solid transparent; border-radius: 8px; background: var(--chrome); cursor: default; }
+.page-picker .pk-thumb img { width: 100%; height: 130px; object-fit: contain; background: var(--print); box-shadow: var(--sheet-shadow); }
+.page-picker .pk-thumb span { font: 12px var(--ui); color: var(--ink-2); }
+.page-picker .pk-thumb.chosen { border-color: var(--accent); background: var(--accent-soft); }
+.page-picker .pk-row { margin: 10px 0 0; }
+
+/* 35. The reference list under References (refs.js), and the References pane */
+.ref-list { margin: 6px 0 12px; padding: 10px 12px; border-left: 3px solid var(--line-color); background: var(--surface-2); font-size: .92em; line-height: 1.45; user-select: text; }
+.ref-list .ref-entry { margin: 0 0 6px; cursor: default; }
+.ref-list .ref-entry:hover { background: var(--accent-soft); }
+/* References ▸ Go to Reference: the entry, for a moment */
+.ref-flash { background: var(--accent-soft) !important; outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color .3s; }
+/* A click on Typeset Pages: what it went to in the text, for a moment (pagejump.js) */
+.ProseMirror .jump-flash { background: var(--accent-soft); }
+.ProseMirror .jump-flash:not(span) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ref-list .csl-left-margin, .rp-text .csl-left-margin { display: inline; margin-right: .35em; }
+.ref-list .csl-right-inline, .rp-text .csl-right-inline { display: inline; }
+.ref-list .ref-empty { margin: 0; color: var(--ink-2); font: 13px var(--ui); }
+#refpane { width: 340px; flex: none; overflow-y: auto; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink); }
+body.show-refs #refpane { display: block; }
+#refpane header { display: flex; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); position: sticky; top: 0; }
+#refpane h2 { flex: 1; font-size: 13px; margin: 0; }
+#refpane .rp-close { border: 0; background: none; font-size: 16px; color: var(--ink-2); cursor: pointer; }
+#refpane .rp-summary { margin: 0; padding: 8px 12px; color: var(--ink-2); border-bottom: 1px solid var(--line-color); }
+#refpane .rp-list { margin: 0; padding: 4px 12px 16px 12px; list-style: none; }
+#refpane .rp-list li { padding: 8px 0; border-bottom: 1px solid var(--line-soft); }
+#refpane .rp-text { line-height: 1.4; font-family: "Times New Roman", serif; font-size: 13.5px; }
+#refpane .rp-meta { margin-top: 4px; color: var(--ink-2); font-size: 11.5px; display: flex; align-items: center; gap: 8px; }
+#refpane .rp-go { font: 11.5px var(--ui); padding: 1px 8px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); }
+#refpane .rp-missing { margin: 8px 12px; color: var(--warn); }
+/* A citation's references in full, on pointing at it (editor/src/citepeek.js): each as the reference
+   list has it, its DOI and PubMed to click; on the window, not the page, so at its own size at any zoom */
+.cite-peek { position: fixed; z-index: 60; max-width: min(440px, calc(100vw - 16px)); width: max-content; box-sizing: border-box;
+  padding: 4px 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line-color); border-radius: 8px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .16); font: 12px var(--ui); user-select: text; -webkit-user-select: text; }
+.cite-peek .cp-ref { padding: 7px 0; }
+.cite-peek .cp-ref + .cp-ref { border-top: 1px solid var(--line-soft); }
+.cite-peek .cp-text { font-family: "Times New Roman", serif; font-size: 13.5px; line-height: 1.4; overflow-wrap: anywhere; }
+.cite-peek .cp-text .csl-left-margin { display: inline; margin-right: .35em; }
+.cite-peek .cp-text .csl-right-inline { display: inline; }
+.cite-peek .cp-links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+.cite-peek a { color: var(--accent); text-decoration: none; cursor: pointer; overflow-wrap: anywhere; }
+.cite-peek a:hover { text-decoration: underline; }
+.cite-peek .cp-missing .cp-text { color: var(--warn); font-family: var(--ui); font-size: 12px; }
+.cite-peek .cp-hint { margin-top: 3px; color: var(--ink-2); }
+/* References ▸ Export References: the files it can write, each with what reads it */
+.ref-export p { margin: 0 0 10px; }
+.ref-export .radio { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; }
+.ref-export .radio input { margin-top: 3px; }
+.ref-export .hint { display: block; color: var(--ink-2); font-size: 12px; }
+.ref-export .re-missing { margin-top: 10px; color: var(--warn); }
+
+/* 36. Print Preview (printpreview.js) */
+.print-preview { position: fixed; inset: 0; z-index: 2500; display: flex; flex-direction: column; background: #5b5d63; }
+.print-preview .pp-bar { display: flex; align-items: center; gap: 14px; padding: 8px 14px; background: var(--chrome); border-bottom: 1px solid var(--line-color); font: 13px var(--ui); color: var(--ink); }
+.print-preview .pp-title { font-weight: 600; }
+.print-preview .pp-page { color: var(--ink-2); flex: 1; }
+.print-preview .pp-zoom, .print-preview .pp-actions { display: flex; gap: 6px; }
+.print-preview button { font: 12.5px var(--ui); padding: 5px 11px; border-radius: 6px; border: 1px solid var(--line-color); background: var(--surface); color: var(--ink); }
+.print-preview button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.print-preview .pp-pages { flex: 1; overflow: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 18px; padding: 24px; }
+.print-preview .pp-sheet { flex: none; margin: 0 auto; background: var(--print); box-shadow: 0 2px 12px rgba(0, 0, 0, .35); }
+.print-preview .pp-sheet img { width: 100%; height: 100%; display: block; }
+
+/* 37. Grammar and style (grammar.js): the underlines, the Grammar pane, Rules… */
+.gr { text-decoration-skip-ink: none; text-underline-offset: 3px; }
+.gr-grammar { text-decoration: underline wavy var(--gr-grammar) 1.3px; }
+.gr-style { text-decoration: underline dotted var(--gr-style) 2px; }
+.gr-spelling { text-decoration: underline wavy var(--gr-spelling) 1.3px; }
+/* Tab completion's grey rest of the word (completion.js), and the Dictionary dialog's parts */
+.completion-ghost { color: currentColor; opacity: .42; pointer-events: none; user-select: none; }
+.dictionary-dialog h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 10px 0 4px; }
+.dictionary-dialog .rule { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0; font-size: 12.5px; line-height: 1.35; }
+.dictionary-dialog .note { color: var(--ink-2); font-size: 12px; }
+#grammar { width: 340px; flex: none; overflow-y: auto; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink); }
+body.show-grammar #grammar { display: block; }
+#grammar header { display: flex; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); position: sticky; top: 0; z-index: 1; }
+#grammar h2 { flex: 1; font-size: 13px; margin: 0; }
+#grammar .gp-close { border: 0; background: none; font-size: 16px; color: var(--ink-2); cursor: pointer; }
+#grammar .gp-top { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line-color); }
+#grammar .gp-top .note { color: var(--ink-2); font-size: 11.5px; }
+#grammar button { font: 12px var(--ui); padding: 3px 9px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); color: var(--ink); }
+#grammar button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); align-self: flex-start; padding: 5px 12px; }
+#grammar .gp-summary { margin: 0; padding: 8px 12px; color: var(--ink-2); border-bottom: 1px solid var(--line-color); }
+#grammar .gp-list { list-style: none; margin: 0; padding: 0 12px 16px; }
+#grammar .gp-list li { padding: 9px 0 9px 8px; border-bottom: 1px solid var(--line-soft); border-left: 3px solid transparent; }
+#grammar .gp-list li.gp-grammar { border-left-color: var(--gr-grammar); }
+#grammar .gp-list li.gp-style { border-left-color: var(--gr-style); }
+#grammar .gp-list li.gp-spelling { border-left-color: var(--gr-spelling); }
+#grammar .gp-msg { line-height: 1.35; }
+#grammar .gp-ctx { margin-top: 3px; color: var(--ink-2); font-size: 12px; }
+#grammar .gp-src { display: block; font-size: 10.5px; opacity: .85; margin-top: 1px; }
+#grammar .gp-acts { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 5px; }
+.rules-dialog .rule-search { width: 100%; padding: 6px 9px; border: 1px solid var(--line-color); border-radius: 6px; font: 13px var(--ui); margin-bottom: 6px; }
+.rules-dialog h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 12px 0 4px; }
+.rules-dialog .rule-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line-color); border-radius: 6px; padding: 4px 8px; }
+.rules-dialog details.rule-group { border-bottom: 1px solid var(--line-soft); padding: 4px 0; }
+.rules-dialog summary { cursor: default; line-height: 1.4; }
+.rules-dialog summary .note { color: var(--ink-2); font-size: 11.5px; }
+.rules-dialog .rule { display: flex; gap: 8px; align-items: flex-start; padding: 3px 0 3px 18px; font-size: 12.5px; line-height: 1.35; }
+.rules-dialog .lt-cats .rule, .rules-dialog .lt-rules .rule { padding-left: 0; }
+.rules-dialog .lt-cats { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.exchanges-dialog h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 12px 0 4px; }
+.exchanges-dialog .ex-row { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.exchanges-dialog .ex-row input { flex: 1; padding: 5px 8px; border: 1px solid var(--line-color); border-radius: 6px; font: 13px var(--ui); }
+.exchanges-dialog .ex-del { border: 0; background: none; font-size: 16px; color: var(--ink-2); cursor: pointer; }
+.exchanges-dialog .ex-add { margin-top: 4px; font: 12px var(--ui); padding: 3px 10px; border-radius: 5px; border: 1px solid var(--line-color); background: var(--surface); }
+
+/* The Supplementary Information (supplement.js): a band with its name over what's in it, its notes
+   labelled as the journal labels them; in a file of its own, a card saying where; data files as
+   cards with their legend to type */
+.ProseMirror .prose-supplement { margin: 2.2em 0 0; padding-top: .2em; border-top: 2px solid var(--accent); }
+.ProseMirror .supp-band, .ProseMirror .prose-supplement-link .supp-band {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 1em; padding: 6px 8px; background: var(--accent-soft);
+  border-radius: 6px; font: 12px/1.3 var(--ui); color: var(--ink); user-select: none;
+}
+.ProseMirror .supp-title { font-weight: 700; color: var(--accent); font-size: 13px; }
+.ProseMirror .supp-note { color: var(--ink-2); flex: 1; }
+.ProseMirror .supp-band button { border: 1px solid var(--line-color); background: var(--surface); border-radius: 5px; padding: 2px 9px; font-size: 12px; }
+.ProseMirror .supp-band button:hover { border-color: var(--accent); color: var(--accent); }
+.ProseMirror .prose-supplement-link { margin: 2.2em 0 0; padding-top: .2em; border-top: 2px solid var(--accent); }
+/* A dissertation's chapter from a paper (chapters.js): a band saying which paper; read-only below */
+.ProseMirror .paper-chapter { margin: 1.6em 0 0; padding-top: .2em; border-top: 2px solid var(--accent); }
+.ProseMirror .chapter-band { display: flex; align-items: center; gap: 8px; font: 12px var(--ui); color: var(--ink-2); margin: 0 0 .6em; user-select: none; }
+.ProseMirror .chapter-band .chapter-title { font-weight: 600; color: var(--accent); }
+.ProseMirror .chapter-band .chapter-note { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ProseMirror .chapter-band button { border: 1px solid var(--line-color); background: var(--surface); border-radius: 5px; padding: 2px 9px; font-size: 12px; }
+.ProseMirror .chapter-band button:hover { border-color: var(--accent); color: var(--accent); }
+.ProseMirror .chapter-band.missing .chapter-note { color: var(--del); }
+.ProseMirror .paper-chapter .chapter-body { caret-color: transparent; }
+.ProseMirror .prose-supplement-link.selected .supp-band { outline: 2px solid var(--accent); }
+.ProseMirror .prose-supplement h2[data-note]::before, .ProseMirror .prose-supplement h3[data-note]::before,
+.ProseMirror .prose-supplement h4[data-note]::before { content: attr(data-note) " "; }
+.ProseMirror .prose-data-file { margin: 1.2em 0; padding: 8px 10px; border: 1px solid var(--line-color); border-radius: 8px; background: var(--surface-2); }
+.ProseMirror .prose-data-file.selected { outline: 2px solid var(--accent); }
+.ProseMirror .data-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font: 12px/1.3 var(--ui); user-select: none; }
+.ProseMirror .data-icon { font-weight: 700; font-size: 10px; letter-spacing: .03em; color: var(--on-accent); background: var(--good-strong); border-radius: 4px; padding: 3px 5px; min-width: 34px; text-align: center; }
+.ProseMirror .data-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46%; }
+.ProseMirror .data-size { color: var(--ink-2); flex: 1; }
+.ProseMirror .data-head button { border: 1px solid var(--line-color); background: var(--surface); border-radius: 5px; padding: 1px 8px; font-size: 11.5px; }
+.ProseMirror .data-head button:hover { border-color: var(--accent); color: var(--accent); }
+.ProseMirror .data-legend figcaption { text-align: var(--body-align, justify); font-size: var(--caption-size, .92em); font-family: var(--caption-font, inherit); }
+.ProseMirror .data-legend figcaption::before { content: var(--label); font-weight: bold; }
+.nav-supp { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-color); font-weight: 700; color: var(--accent); }
+.xref-list { max-height: 52vh; overflow: auto; }
+.xref-group { margin: 10px 0 2px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
+.xref-row.xref-h2 { padding-left: 16px; }
+.xref-row.xref-h3 { padding-left: 30px; }
+.xref-form { display: block; margin-top: 10px; }
+
+/* Abbreviations (abbrev.js): the long forms prose prints, drawn where they go; an abbreviation used
+   too few times greyed, its long form printed instead */
+/* (an abbreviation as it prints: the words prose adds ordinary text with a faint tint; one used too
+   few times shows its long form only, the abbreviation typed there not shown: abbrev.js) */
+.ProseMirror .abbr-shown { background: color-mix(in srgb, var(--accent) 9%, transparent); border-radius: 2px; }
+.ProseMirror .abbr-hidden { display: none; }
+.abbr-dialog .ab-table { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.abbr-dialog .ab-table th { text-align: left; font-size: 11px; color: var(--ink-2); font-weight: 600; padding: 2px 4px; }
+.abbr-dialog .ab-table td { padding: 2px 4px; }
+.abbr-dialog .ab-short { width: 96px; }
+.abbr-dialog .ab-long { width: 100%; }
+.abbr-dialog .ab-mine-cell { text-align: center; }
+.abbr-dialog .ab-missing { margin: 2px; }
+.prose-toc .toc-abbr .toc-num { min-width: 7em; font-weight: 600; }
+
+/* A Response to Reviewers' line references: kept up to date from the manuscript */
+.ProseMirror .linecite { color: var(--accent); border-bottom: 1px dotted var(--accent); cursor: default; }
+.ProseMirror .linecite.missing { color: var(--del); border-bottom-color: var(--del); }
+.ProseMirror .linecite.selected { outline: 2px solid var(--accent); }
+
+/* The dark page (View ▸ Appearance ▸ Dark, the page not kept white): highlighted words in dark ink,
+   as on paper; a template's heading colour lightened to read on it (app.js: --h1-color-dark) */
+:root[data-theme="dark"]:not([data-page="white"]) .ProseMirror mark.hl { color: #1d1d22; }
+:root[data-theme="dark"]:not([data-page="white"]) .ProseMirror h2 { color: var(--h1-color-dark, var(--h1-color, inherit)); }
+:root[data-theme="dark"]:not([data-page="white"]) .ProseMirror .math-body { color: var(--ink); }
+
+
+/* The author block under the title, made from Document Info (authorblock.js): read-only, laid out as
+   the typed lines were; a click opens Document Info there. The ORCID list under it is for you only. */
+.ProseMirror .prose-author-block { cursor: pointer; border-radius: 3px; margin: 0 0 var(--para, 1.1em); user-select: none; -webkit-user-select: none; }
+.ProseMirror .prose-author-block:hover { background: var(--accent-soft); box-shadow: 0 0 0 4px var(--accent-soft); }
+.ProseMirror .prose-author-block.selected { outline: 2px solid var(--accent); outline-offset: 4px; }
+.ProseMirror .prose-author-block p { margin: 0 0 .35em; }
+.ProseMirror .prose-author-block sup { font-size: .7em; line-height: 0; }
+.ProseMirror .prose-author-block .ab-mail { color: var(--accent); text-decoration: underline; }
+.ProseMirror .prose-author-block .ab-empty { color: var(--ink-3); font-style: italic; }
+.ProseMirror .prose-author-block .ab-orcids { margin-top: .6em; padding: 4px 8px; border-left: 2px solid var(--line-color); font: 11px/1.45 var(--ui); color: var(--ink-3); }
+.ProseMirror .prose-author-block .ab-orcids-title { font-weight: 600; margin-bottom: 2px; }
+.ProseMirror .prose-author-block .ab-orcid b { font-weight: 500; color: var(--ink-2); }
+.ProseMirror .prose-author-block .ab-orcid:hover { color: var(--accent); }
+.author-note { position: fixed; top: 96px; left: 50%; transform: translateX(-50%); z-index: 60; max-width: 560px; padding: 10px 14px;
+  background: var(--chrome); color: var(--ink); border: 1px solid var(--line-color); border-radius: 8px; box-shadow: 0 6px 24px rgba(0, 0, 0, .18); font: 13px/1.4 var(--ui); }
+.author-note .an-text { margin: 0 0 6px; }
+.author-note .an-details { margin: 0 0 6px; padding-left: 18px; max-height: 140px; overflow: auto; font-size: 12px; color: var(--ink-2); }
+.author-note .an-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+/* Document Info's authors and affiliations: cards to drag (⠿) or move with ↑ ↓ */
+.docinfo .author-card { border: 1px solid var(--line-color); border-radius: 6px; padding: 6px 6px 0; margin-bottom: 6px; background: var(--chrome); }
+.docinfo .author-card.dragging, .docinfo .affil.dragging { opacity: .6; outline: 2px dashed var(--accent); }
+.docinfo .author-card.flash, .docinfo .affil.flash { outline: 2px solid var(--accent); }
+.docinfo .grip { cursor: grab; color: var(--ink-3); padding: 0 2px; user-select: none; -webkit-user-select: none; }
+.docinfo .moves { display: flex; gap: 2px; flex: none; }
+.docinfo .moves button { padding: 1px 6px; min-width: 0; }
+.docinfo .aff-btn { flex: none; white-space: nowrap; }
+.docinfo .aff-num { flex: 0 0 18px; text-align: center; font-weight: 600; color: var(--ink-2); }
+.docinfo .aff-pick { margin: 0 0 8px 22px; padding: 6px 8px; border: 1px solid var(--line-color); border-radius: 4px; display: grid; gap: 3px; }
+.docinfo .aff-pick[hidden] { display: none; }
+.docinfo .aff-pick label { white-space: normal; }
+.word-choices .hint { color: var(--ink-3); font-size: 12px; }
+
+/* Making a journal of your own (journalcreate.js): how to start, the reference styles, the guidelines read */
+.journal-start { display: flex; flex-direction: column; gap: 8px; }
+.journal-start-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 8px 10px; }
+.journal-start-choice .note, .journal-style-row .note { color: var(--ink-2); font-size: 11.5px; font-weight: normal; }
+.journal-styles { max-height: 46vh; overflow-y: auto; margin-top: 8px; }
+.journal-style-row { width: 100%; text-align: left; background: none; border: none; border-radius: 4px; }
+.journal-style-row:hover, .journal-style-row:focus { background: var(--hover); }
+.guideline-review { max-height: 66vh; overflow-y: auto; padding-right: 6px; }
+.guideline-item { border-top: 1px solid var(--line-color); padding: 6px 0; }
+.guideline-head { display: inline-block; min-width: 46%; }
+.guideline-value { width: 50%; }
+.guideline-quote { margin: 4px 0 0 22px; color: var(--ink-2); font-size: 11.5px; font-style: italic; }
+
+/* 38. The Abbreviations pane (abbrevpane.js), beside the page as Check for Submission is; the
+   "Add as abbreviation?" offer under a definition just typed */
+#abbrevpane { width: 330px; flex: none; overflow-y: auto; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink); }
+body.show-abbrev #abbrevpane { display: flex; flex-direction: column; }
+#abbrevpane .ab-head { display: flex; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); position: sticky; top: 0; z-index: 1; }
+#abbrevpane .ab-title { flex: 1; font-weight: 600; }
+#abbrevpane .ab-close { border: 0; background: none; font-size: 14px; color: var(--ink-2); cursor: pointer; }
+#abbrevpane .ab-note, #abbrevpane .ab-hint, #abbrevpane .ab-empty { color: var(--ink-2); font-size: 12px; margin: 8px 12px 0; line-height: 1.4; }
+#abbrevpane .ab-hint { margin: 2px 0 6px; }
+#abbrevpane .ab-body { padding: 4px 12px 16px; }
+#abbrevpane section { margin-top: 12px; }
+#abbrevpane h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-2); margin: 6px 0; }
+#abbrevpane .ab-row { padding: 7px 0; border-bottom: 1px solid var(--line-soft, var(--line-color)); }
+#abbrevpane .ab-line { line-height: 1.35; }
+#abbrevpane .ab-long { color: var(--ink); }
+#abbrevpane .ab-mine { font-size: 11px; color: var(--ink-2); border: 1px solid var(--line-color); border-radius: 8px; padding: 0 6px; margin-left: 4px; }
+#abbrevpane .ab-meta { display: flex; align-items: center; gap: 6px; margin-top: 3px; font-size: 12px; color: var(--ink-2); }
+#abbrevpane .ab-count { flex: 1; }
+#abbrevpane .ab-nav button { border: 1px solid var(--line-color); background: var(--surface); border-radius: 5px; font-size: 10px; padding: 1px 6px; cursor: pointer; color: var(--ink); }
+#abbrevpane .ab-nav button + button { margin-left: 3px; }
+#abbrevpane .ab-where { font-size: 12px; color: var(--ink-2); margin-top: 3px; }
+#abbrevpane .ab-link { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-align: left; }
+#abbrevpane .ab-link:hover { text-decoration: underline; }
+#abbrevpane .ab-add-all { margin-bottom: 4px; }
+.abbr-offer { position: fixed; z-index: 900; display: flex; align-items: center; gap: 8px; max-width: 380px; padding: 8px 10px; font: 12.5px var(--ui); color: var(--ink);
+  background: var(--surface); border: 1px solid var(--line-color); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .16); }
+.abbr-offer span { flex: 1; line-height: 1.35; }

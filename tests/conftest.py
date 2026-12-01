@@ -1,0 +1,36 @@
+import os
+import sys
+
+# Tests use their own cache and settings folders, never the real ones
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.dirname(HERE))
+
+import pytest  # noqa: E402
+
+# Word export places its figures where prose's pages put them (not by compiling the journal's LaTeX
+# each time: slow); tests of the LaTeX way ask for it (exporting.WORD_FIGURES)
+os.environ.setdefault("PROSE_WORD_FIGURES", "pages")
+
+# The journal library: never GitHub or the network in tests (a folder library where one is wanted),
+# and a cache of fetched journals of the tests' own, not the one prose and mosaic share
+os.environ.setdefault("PROSE_LIBRARY_OFF", "1")
+if not os.environ.get("LABAPP_LIBRARY_CACHE"):
+    import tempfile
+    os.environ["LABAPP_LIBRARY_CACHE"] = tempfile.mkdtemp(prefix="prose-tests-library-")
+
+# PDFium's guard (prose/pdfengine.py) in place before any test opens a PDF with pypdfium2 itself, so
+# what those tests leave for the garbage collector is closed under PDFium's lock, as it was when
+# prose loaded PDFium itself (since Stage 3 the PDF helper does: test_pdfium_threads.py's lock checks
+# would otherwise see earlier tests' strays closed without it)
+import prose.pdfengine  # noqa: E402,F401
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    """A test whose LaTeX export needs a publisher's files (prose/templatefiles.py: Wiley's class,
+    Cell Press's style) is skipped on a computer that doesn't have them; they aren't in prose."""
+    outcome = yield
+    if outcome.excinfo is not None:
+        from prose.templatefiles import TemplateFilesNeeded
+        if isinstance(outcome.excinfo[1], TemplateFilesNeeded):
+            outcome.force_exception(pytest.skip.Exception(f"needs a publisher's files: {outcome.excinfo[1]}"))

@@ -1,0 +1,230 @@
+# Installs prose the way people will, on fresh machines without conda: the one-line installer
+# (install.sh on Linux and macOS, install.ps1 on Windows) downloads prose.zip from the newest
+# release and runs the installer inside it. The release comes from a stand-in for GitHub
+# (tools/fake_github.py) holding this commit, zipped as tools/release.py zips a release, so no
+# real release is needed; or, with `-f release=github` once the repository is public and has a
+# release, from GitHub itself, with the README's own lines. Then it checks what was installed and
+# opens the installed app in its real window (hidden), with the editor in it. Windows is also
+# installed for an account whose folder has a space in its name.
+#
+# It runs on Linux, Windows and macOS for a push to main that changes the installers or what they
+# install, and when started by hand: the Actions tab's "Run workflow", or
+# `gh workflow run installers.yml --ref <branch>`, on Linux and Windows (add `-f mac=true` for
+# macOS too).
+name: installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      mac:
+        description: Also on macOS
+        type: boolean
+        default: false
+      release:
+        description: Install from a stand-in release of this commit, or GitHub's newest release with the README's lines (public repository only)
+        type: choice
+        options: [stand-in, github]
+        default: stand-in
+  push:
+    branches: [main]
+    paths: [install.sh, install.ps1, install-mac.command, install-windows.bat, install-linux.sh,
+            environment.yml, pyproject.toml, "packaging/**", "prose/_labapp/**", prose/app/window.py,
+            tools/release.py, tools/fake_github.py, .github/workflows/installers.yml]
+
+# (a newer run of the same branch stops the one still going: its minutes would be wasted)
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: A stand-in for GitHub, with this commit as its newest release
+        if: inputs.release != 'github'
+        run: |
+          python3 tools/fake_github.py release-head "$RUNNER_TEMP/github"
+          nohup python3 tools/fake_github.py serve "$RUNNER_TEMP/github" --port-file "$RUNNER_TEMP/github.url" > "$RUNNER_TEMP/github.log" 2>&1 &
+          for _ in $(seq 1 100); do [ -f "$RUNNER_TEMP/github.url" ] && break; sleep 0.1; done
+          echo "PROSE_ZIP_URL=$(cat "$RUNNER_TEMP/github.url")/matthewwdavis/prose/releases/latest/download/prose.zip" >> "$GITHUB_ENV"
+      - name: The one-line installer (install.sh, piped into bash)
+        run: |
+          if [ "$RELEASE" = github ]; then
+            curl -fsSL https://raw.githubusercontent.com/matthewwdavis/prose/main/install.sh | bash
+          else
+            cat install.sh | bash
+          fi
+        env:
+          RELEASE: ${{ inputs.release }}
+          PROSE_NO_OPEN: "1"
+          PROSE_ENV: prose-installed
+      - name: Check the applications menu entry and the installed copy of prose
+        run: |
+          entry="$HOME/.local/share/applications/prose.desktop"
+          test -f "$entry" && test -f "$HOME/.local/share/mime/packages/prose.xml"
+          py="$(sed -n 's/^Exec="\(.*\)" -P -m prose %f$/\1/p' "$entry")"
+          test -x "$py" && test -x "$HOME/.local/bin/prose"
+          echo "PY=$py" >> "$GITHUB_ENV"
+          cd "$RUNNER_TEMP"   # away from the source folder, so the installed copy is the one tested
+          "$py" -c "import prose, os; ui = os.path.join(os.path.dirname(prose.__file__), 'ui', 'index.html'); assert os.path.exists(ui), ui; assert 'site-packages' in prose.__file__, prose.__file__; print(prose.__file__, prose.__version__)"
+      - name: The installed app opens its window (Qt) with the editor in it
+        timeout-minutes: 8
+        run: |
+          cd "$RUNNER_TEMP"
+          # (an installed copy has no self-test in its editor: the editor saying so is the sign it started)
+          PROSE_HOME="$(mktemp -d)" PROSE_CACHE="$(mktemp -d)" PROSE_SMOKE=1 PROSE_SMOKE_LIMIT=240 PYTHONUNBUFFERED=1 \
+            timeout 300 xvfb-run -a -s "-screen 0 1920x1200x24" "$PY" -P -m prose 2>&1 | tee smoke.txt
+          grep -q 'this build of the editor has no self-test in it' smoke.txt
+          grep -qx 'ERRORS \[\]' smoke.txt
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ["", "Test User"]   # (the account's folder as it is; one with a space in its name)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: An account folder with a space in its name
+        if: matrix.profile != ''
+        shell: pwsh
+        run: |
+          $p = Join-Path $env:RUNNER_TEMP '${{ matrix.profile }}'
+          New-Item -ItemType Directory -Force $p | Out-Null
+          "USERPROFILE=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: A stand-in for GitHub, with this commit as its newest release
+        if: inputs.release != 'github'
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'github'
+          $portFile = Join-Path $env:RUNNER_TEMP 'github.url'
+          python tools/fake_github.py release-head $folder
+          if ($LASTEXITCODE -ne 0) { throw "the stand-in release wasn't made" }
+          Start-Process python -ArgumentList 'tools/fake_github.py', 'serve', $folder, '--port-file', $portFile -WindowStyle Hidden
+          for ($i = 0; $i -lt 100 -and -not (Test-Path $portFile); $i++) { Start-Sleep -Milliseconds 100 }
+          "PROSE_ZIP_URL=$(Get-Content $portFile)/matthewwdavis/prose/releases/latest/download/prose.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: The one-line installer (install.ps1, in Windows PowerShell as people paste it)
+        shell: powershell
+        run: |
+          if ($env:RELEASE -eq 'github') { irm https://raw.githubusercontent.com/matthewwdavis/prose/main/install.ps1 | iex }
+          else { Get-Content -Raw install.ps1 | Invoke-Expression }
+        env:
+          RELEASE: ${{ inputs.release }}
+          PROSE_NO_OPEN: "1"
+      - name: Check the shortcuts and the installed copy of prose
+        shell: pwsh
+        run: |
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\prose.lnk'
+          if (-not (Test-Path $lnk)) { throw "no Start menu shortcut" }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+          $py = Join-Path (Split-Path $target) 'python.exe'
+          Set-Location $env:RUNNER_TEMP   # away from the source folder, so the installed copy is the one tested
+          & $py -c "import prose, os; ui = os.path.join(os.path.dirname(prose.__file__), 'ui', 'index.html'); assert os.path.exists(ui), ui; assert 'site-packages' in prose.__file__, prose.__file__; print(prose.__file__, prose.__version__)"
+          if ($LASTEXITCODE -ne 0) { throw "prose isn't installed in its environment" }
+      - name: Miniforge went where it belongs (the account's folder; C:\miniforge3-<name> for one with a space in its name)
+        shell: pwsh
+        run: |
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\prose.lnk'
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath   # <Miniforge>\envs\prose\pythonw.exe
+          $base = Split-Path (Split-Path (Split-Path $target))
+          $want = if ($env:USERPROFILE -cmatch '\s|\P{IsBasicLatin}') { Join-Path $env:SystemDrive ('miniforge3-' + ($env:USERNAME -creplace '\P{IsBasicLatin}','' -creplace '\W','')) }
+                  else { Join-Path $env:USERPROFILE 'miniforge3' }
+          Write-Output "Miniforge: $base (expected $want)"
+          if ($base -ne $want) { throw "Miniforge is in $base, not $want" }
+      - name: The installed app opens its window (WebView2) with the editor in it
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\prose.lnk'
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+          $py = Join-Path (Split-Path $target) 'python.exe'
+          Set-Location $env:RUNNER_TEMP
+          $env:PROSE_HOME = Join-Path $env:RUNNER_TEMP 'smoke-home'
+          $env:PROSE_CACHE = Join-Path $env:RUNNER_TEMP 'smoke-cache'
+          $env:PROSE_SMOKE = '1'
+          $env:PROSE_SMOKE_LIMIT = '240'
+          $env:PYTHONUNBUFFERED = '1'
+          & $py -P -m prose 2>&1 | Tee-Object -FilePath smoke.txt   # (shown as it goes, should it stop part-way)
+          $out = Get-Content smoke.txt -Raw
+          # (an installed copy has no self-test in its editor: the editor saying so is the sign it started)
+          if ($out -notmatch 'this build of the editor has no self-test in it') { throw "the editor didn't start in the window" }
+          if ($out -notmatch '(?m)^ERRORS \[\]') { throw "the editor reported errors" }
+      - name: Double-clicking a .pwf (or an older .prose) opens it in prose; Word files have it under Open with
+        shell: pwsh
+        run: |
+          # Looked up as Explorer looks it up (assoc and ftype show only types registered for the
+          # whole machine; the installer registers them for the account)
+          Add-Type -Namespace Shell -Name Assoc -MemberDefinition '[DllImport("shlwapi.dll", CharSet = CharSet.Unicode)] public static extern uint AssocQueryString(int flags, int str, string assoc, string extra, System.Text.StringBuilder result, ref uint size);'
+          function Look($ext, $what) {
+            $sb = New-Object System.Text.StringBuilder 2048; $n = [uint32]2048
+            [void][Shell.Assoc]::AssocQueryString(0, $what, $ext, 'open', $sb, [ref]$n); $sb.ToString()
+          }
+          foreach ($ext in '.pwf', '.prose') {
+            $command = Look $ext 1   # ASSOCSTR_COMMAND
+            if ($command -notmatch 'pythonw\.exe" -P -m prose "%1"$') { throw "a $ext opens with: $command" }
+            Write-Output "A $ext opens with: $command; named: $(Look $ext 4)"   # ASSOCSTR_FRIENDLYAPPNAME
+          }
+          $word = (Get-ItemProperty 'HKCU:\Software\Classes\.docx\OpenWithProgids' -ErrorAction SilentlyContinue).'prose.WordFile'
+          if ($null -eq $word) { throw "Word files don't have prose under Open with" }
+
+  mac:
+    if: inputs.mac || github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: A stand-in for GitHub, with this commit as its newest release
+        if: inputs.release != 'github'
+        run: |
+          python3 tools/fake_github.py release-head "$RUNNER_TEMP/github"
+          nohup python3 tools/fake_github.py serve "$RUNNER_TEMP/github" --port-file "$RUNNER_TEMP/github.url" > "$RUNNER_TEMP/github.log" 2>&1 &
+          for _ in $(seq 1 100); do [ -f "$RUNNER_TEMP/github.url" ] && break; sleep 0.1; done
+          echo "PROSE_ZIP_URL=$(cat "$RUNNER_TEMP/github.url")/matthewwdavis/prose/releases/latest/download/prose.zip" >> "$GITHUB_ENV"
+      - name: The one-line installer (install.sh, piped into bash)
+        run: |
+          if [ "$RELEASE" = github ]; then
+            curl -fsSL https://raw.githubusercontent.com/matthewwdavis/prose/main/install.sh | bash
+          else
+            cat install.sh | bash
+          fi
+        env:
+          RELEASE: ${{ inputs.release }}
+          PROSE_NO_OPEN: "1"
+          PROSE_APP_DIR: ${{ runner.temp }}/Applications
+      - name: Check the app and the installed copy of prose
+        run: |
+          app="$RUNNER_TEMP/Applications/prose.app/Contents/MacOS/prose"
+          test -x "$app"
+          # The environment's Python, linked into the app, runs from there so macOS names it prose
+          py="$RUNNER_TEMP/Applications/prose.app/Contents/MacOS/python"
+          test -L "$py"
+          cd "$RUNNER_TEMP"   # away from the source folder, so the installed copy is the one tested
+          "$py" -c "import prose, os; ui = os.path.join(os.path.dirname(prose.__file__), 'ui', 'index.html'); assert os.path.exists(ui), ui; assert 'site-packages' in prose.__file__, prose.__file__; print(prose.__file__, prose.__version__)"
+          "$py" -c "import Foundation; name = Foundation.NSBundle.mainBundle().infoDictionary()['CFBundleName']; assert name == 'prose', name"
+      - name: The installed app opens its window with the editor in it
+        timeout-minutes: 8
+        run: |
+          py="$RUNNER_TEMP/Applications/prose.app/Contents/MacOS/python"
+          cd "$RUNNER_TEMP"
+          PROSE_HOME="$(mktemp -d)" PROSE_CACHE="$(mktemp -d)" PROSE_SMOKE=1 PROSE_SMOKE_LIMIT=240 PYTHONUNBUFFERED=1 \
+            "$py" -P -m prose 2>&1 | tee smoke.txt
+          grep -q 'this build of the editor has no self-test in it' smoke.txt
+          grep -qx 'ERRORS \[\]' smoke.txt
+      - name: Double-clicking a .pwf (or an older .prose) opens it in the installed app
+        run: |
+          py="$RUNNER_TEMP/Applications/prose.app/Contents/MacOS/python"
+          cd "$RUNNER_TEMP"
+          "$py" -c "
+          import os
+          from AppKit import NSWorkspace
+          from Foundation import NSURL
+          want = os.path.realpath(os.path.join(os.environ['RUNNER_TEMP'], 'Applications', 'prose.app'))
+          for ext in ('.pwf', '.prose'):
+              open('test' + ext, 'wb').write(b'PK')
+              app = NSWorkspace.sharedWorkspace().URLForApplicationToOpenURL_(NSURL.fileURLWithPath_(os.path.abspath('test' + ext)))
+              assert app is not None and os.path.realpath(str(app.path())) == want, (ext, app)
+              print('A', ext, 'opens in', app.path())
+          "

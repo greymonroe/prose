@@ -1,0 +1,9 @@
+# Every text file LF on every system, as a release's ZIP has it (a Windows clone with Git's default
+# autocrlf would otherwise get CRLF, and the journal snapshots' hashes would differ)
+* text=auto eol=lf
+# Kept byte for byte as the publisher ships it
+prose/templates/nature/sn-nature.bst -text
+# Keep each installer in the line endings its system expects
+*.bat text eol=crlf
+*.command text eol=lf
+*.sh text eol=lf

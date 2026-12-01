@@ -1,0 +1,212 @@
+%% prose: the in-house bioRxiv template, in LaTeX.
+%% US Letter, 0.75 in margins, Arial (Helvetica here), 11 pt, 1.15 line spacing, justified;
+%% Heading 1 bold dark blue 14 pt, Heading 2 bold 14 pt, Heading 3 bold 11 pt; Title 26 pt, left;
+%% a running head ("Author et al. Short Title") and page
+%% numbers at the bottom left; "Figure 1." legends in bold, 10 pt; Nature's reference style,
+%% written out by pandoc as on prose's pages. See SOURCE.md.
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.75in,headheight=24pt,headsep=10pt,footskip=24pt]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[scaled]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{longtable,booktabs,array}
+\usepackage{multirow}
+\usepackage{calc}
+\usepackage{etoolbox}
+\usepackage{pdflscape}
+$if(prose-color)$
+\usepackage{xcolor}
+$endif$
+\usepackage{xcolor}
+\usepackage{parskip}
+\usepackage{titlesec}
+\usepackage{fancyhdr}
+\usepackage[labelfont=bf,labelsep=period,font=small]{caption}
+\usepackage{float}   % (figures repeated under Figures stay there: [H])
+\usepackage[hidelinks]{hyperref}
+\usepackage{setspace}
+$if(submission)$
+%% (in two columns, each column's lines numbered in its own margin: lineno's switch)
+\usepackage$if(prose-two-columns)$[switch]$endif${lineno}
+\linenumbers
+\doublespacing
+$else$
+\setstretch{1.15}
+$endif$
+
+%% Headings as in the template: unnumbered; Heading 1 dark blue
+\definecolor{headingblue}{HTML}{1C4587}
+\setcounter{secnumdepth}{0}
+%% (never a word broken with a hyphen in a heading, in a column's width too)
+\titleformat{\section}{\fontsize{14}{17}\selectfont\bfseries\color{headingblue}\raggedright\hyphenpenalty=10000}{}{0pt}{}
+\titleformat{\subsection}{\fontsize{14}{17}\selectfont\bfseries\raggedright\hyphenpenalty=10000}{}{0pt}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\raggedright\hyphenpenalty=10000}{}{0pt}{}
+\titlespacing*{\section}{0pt}{20pt}{6pt}
+\titlespacing*{\subsection}{0pt}{18pt}{6pt}
+\titlespacing*{\subsubsection}{0pt}{16pt}{4pt}
+
+%% The running head, and page numbers at the bottom left
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0pt}
+\fancyhead[L]{\small $if(running-head)$$running-head$$endif$}
+\fancyfoot[L]{\small\thepage}
+\fancypagestyle{firstpage}{%
+  \fancyhf{}
+  \fancyhead[L]{\small $if(running-head)$$running-head$$endif$}
+  \fancyfoot[L]{\small\thepage}}
+
+%% Pieces pandoc's own template normally provides
+\makeatletter
+\newsavebox\pandoc@box
+\newcommand*\pandocbounded[1]{%
+  \sbox\pandoc@box{#1}%
+  \Gscale@div\@tempa{\textheight}{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}%
+  \Gscale@div\@tempb{\linewidth}{\wd\pandoc@box}%
+  \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
+  \ifdim\@tempa\p@<\p@\scalebox{\@tempa}{\usebox\pandoc@box}%
+  \else\usebox{\pandoc@box}%
+  \fi%
+}
+\makeatother
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}
+
+$if(csl-refs)$
+%% The reference list, written out by pandoc in Nature's style (pandoc's own definitions)
+\NewDocumentCommand\citeproctext{}{}
+\NewDocumentCommand\citeproc{mm}{%
+  \begingroup\def\citeproctext{#2}\cite{#1}\endgroup}
+\makeatletter
+ % allow citations to break across lines
+ \let\@cite@ofmt\@firstofone
+ % avoid brackets around text for \cite:
+ \def\@biblabel#1{}
+ \def\@cite#1#2{{#1\if@tempswa , #2\fi}}
+\makeatother
+\newlength{\cslhangindent}
+\setlength{\cslhangindent}{1.5em}
+\newlength{\csllabelwidth}
+\setlength{\csllabelwidth}{3em}
+\newenvironment{CSLReferences}[2] % #1 hanging-indent, #2 entry-spacing
+ {\begin{list}{}{%
+  \setlength{\itemindent}{0pt}
+  \setlength{\leftmargin}{0pt}
+  \setlength{\parsep}{0pt}
+  % turn on hanging indent if param 1 is 1
+  \ifodd #1
+   \setlength{\leftmargin}{\cslhangindent}
+   \setlength{\itemindent}{-1\cslhangindent}
+  \fi
+  % set entry spacing
+  \setlength{\itemsep}{#2\baselineskip}}}
+ {\end{list}}
+\newcommand{\CSLBlock}[1]{\hfill\break\parbox[t]{\linewidth}{\strut\ignorespaces#1\strut}}
+\newcommand{\CSLLeftMargin}[1]{\parbox[t]{\csllabelwidth}{\strut#1\strut}}
+\newcommand{\CSLRightInline}[1]{\parbox[t]{\linewidth - \csllabelwidth}{\strut#1\strut}}
+\newcommand{\CSLIndent}[1]{\hspace{\cslhangindent}#1}
+$endif$
+
+%% prose: figures kept in their section (a float barrier before each heading, prose.lua)
+\usepackage{placeins}
+$if(prose-two-columns)$
+%% prose: two columns, as the template's Word file has them (prose.lua, section 9): 3.375 in each,
+%% 0.25 in apart, from the first main section to the statements after the main sections. The title
+%% block and the front matter above the columns on the first page (\twocolumn's top matter) where
+%% they fit, else on pages of their own; the end (figures, tables, supplementary material,
+%% references) in one column from a new page. A figure wider than a column spans both (figure*, at
+%% the top or bottom of a page: dblfloatfix); a table as a float of its column or across both, set
+%% in a box (longtable can't run in two columns).
+\setlength{\columnsep}{0.25in}
+\usepackage{dblfloatfix}
+\makeatletter
+\newbox\prose@front
+\newcommand{\prosefront}[2]{%
+  \ifnum#1=1
+    \setbox\prose@front\vbox{\hsize\textwidth\linewidth\textwidth\prosetitleblock #2\par}%
+    \ifdim\dimexpr\ht\prose@front+\dp\prose@front\relax<0.85\textheight
+      \twocolumn[\unvbox\prose@front\vspace{1.2em}]%
+    \else
+      \unvbox\prose@front\twocolumn
+    \fi
+  \else
+    \prosetitleblock #2\par\twocolumn
+  \fi}
+\newcommand{\proseend}{\onecolumn}
+\newenvironment{prosecoltable}[1][tbp]{\begin{table}[#1]\@twocolumnfalse\begin{minipage}{\columnwidth}}%
+  {\end{minipage}\@twocolumntrue\end{table}}
+\newenvironment{prosewidetable}[1][tbp]{\begin{table*}[#1]\@twocolumnfalse\begin{minipage}{\textwidth}}%
+  {\end{minipage}\@twocolumntrue\end{table*}}
+\makeatother
+$endif$
+%% prose: no word broken with a hyphen at a line's end unless Layout > Hyphenate is on (a little
+%% more stretch between words instead, so the lines stay inside the margins). On, the title, the
+%% authors and the headings still aren't hyphenated, and \texorpdfstring keeps that out of the PDF's
+%% bookmarks (prose.lua)
+$if(hyphenate)$
+\providecommand{\texorpdfstring}[2]{#1}
+$else$
+\hyphenpenalty=10000
+\emergencystretch=3em
+$endif$
+%% prose: a table's number as on prose's pages and in Word, with the journal's separator from
+%% prose/journals.py LEGENDS ("Table 1.", "Table 1 |" or "Table 1"), in bold, then its title
+\makeatletter
+\def\prose@sep@period{.}\def\prose@sep@bar{\space|}\def\prose@sep@none{}
+\def\prose@tsep{\csname prose@sep@$if(prose-table-sep)$$prose-table-sep$$else$period$endif$\endcsname}
+\@ifpackageloaded{caption}{%
+  \DeclareCaptionLabelSeparator{prose}{\prose@tsep\space}%
+  \DeclareCaptionLabelFormat{prose}{#1\nobreakspace#2}%
+  \captionsetup[table]{$if(supplementary)$$else$labelformat=prose,$endif$labelsep=prose,labelfont+=bf,textfont+=md}%
+  $if(supplementary)$$else$\AtBeginDocument{\renewcommand\tablename{Table}}$endif$%
+}{%
+  %% (after the class's own definitions, some of which it makes at the document's start; #1 is
+  %% \@firstofone, or \@gobble for a caption without a number)
+  \AtBeginDocument{%
+    $if(supplementary)$$else$\renewcommand\tablename{Table}$endif$%
+    \def\fnum@table{\tablename\nobreakspace\thetable}%
+    \def\LT@makecaption#1#2#3{%
+      \LT@mcol\LT@cols c{\hbox to\z@{\hss\parbox[t]\LTcapwidth{%
+        \sbox\@tempboxa{#1{\textbf{#2\prose@tsep}\space}#3}%
+        \ifdim\wd\@tempboxa>\hsize #1{\textbf{#2\prose@tsep}\space}#3%
+        \else\hbox to\hsize{\hfil\box\@tempboxa\hfil}\fi
+        \endgraf\vskip\baselineskip}%
+      \hss}}}}%
+}
+\makeatother
+
+\begin{document}
+\thispagestyle{firstpage}
+%% The title block: the title, 26 pt and left-aligned. The template has the authors typed as text
+%% below it (the author block, first in the text), so Document Info's authors give only the running head. (In two columns, \prosefront
+%% sets it above the columns.)
+\newcommand{\prosetitleblock}{%
+$if(title)$
+{\raggedright\fontsize{26}{31}\selectfont $title$\par}
+\vspace{8pt}
+$endif$
+$if(prose-author-block)$
+%% (the author block, when the abstract comes from the abstract box: between the title and the
+%% abstract, pandoc_io.authors_first)
+$prose-author-block$\par
+$endif$
+$if(abstract)$
+\section{Abstract}
+{\bfseries $abstract$\par}
+$endif$
+$if(keywords)$
+\textbf{Keywords:} $for(keywords)$$keywords$$sep$, $endfor$\par
+$endif$
+}
+$if(prose-two-columns)$
+$else$
+\prosetitleblock
+%% (no figure above the title block)
+\suppressfloats[t]
+$endif$
+
+$body$
+
+\end{document}
