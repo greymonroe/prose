@@ -632,9 +632,13 @@ class Api:
         self._remember(path)
         version_error = None
         if on:
+            if carry:
+                try:
+                    if hist.store.record(carry):
+                        hist.store.fork(carry, settings["id"], path=path, name=name)
+                except Exception as exc:   # noqa: BLE001 (its history then starts with this save)
+                    hist.note(f"Save As: the original's history not carried ({type(exc).__name__})")
             try:
-                if carry and hist.store.record(carry):
-                    hist.store.fork(carry, settings["id"], path=path, name=name)
                 hist.saved(settings["id"], path, doc_history.files(payload, settings, ws.assets),
                            words=payload.get("words"), name=name)
             except Exception as exc:   # noqa: BLE001 (the save itself worked: the editor says it couldn't keep a checkpoint)

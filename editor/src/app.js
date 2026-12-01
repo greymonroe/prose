@@ -1752,7 +1752,9 @@ export class App {
       title: `History of “${this.name}”`, body, width: 760, buttons: [{ label: "Close", value: null, primary: true }],
       onOpen: (dlg, finish) => {
         this.historyPanel = historyPanel(document, {
-          call: (action, p) => call("history", action, p), docId: this.settings.id || null, docName: this.name, appName: "prose",
+          // (a document never saved has no History yet: its buttons say so)
+          call: (action, p) => (p && "doc" in p && !p.doc && action !== "list" ? Promise.reject(new Error("Save the document first: History keeps checkpoints of saved documents."))
+            : call("history", action, p)), docId: this.settings.id || null, docName: this.name, appName: "prose",
           beforeChange: () => this.historyBeforeChange(), load: (entry) => this.historyLoad(entry),
           openCopy: (entry) => this.historyOpenCopy(entry, () => finish(null)),
           confirm: confirmBox, ask, message, close: () => finish(null) });
