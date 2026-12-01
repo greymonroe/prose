@@ -2814,6 +2814,14 @@ export async function runSelfTest(app) {
       const titles = rows().map((x) => x.querySelector(".labapp-history-title").textContent);
       r.listed = titles[0] === "Saved" && titles.includes("Before the big edit") && panel().querySelector(".labapp-history-day")?.textContent === "Today";
       const n = (await call("history", "list", { doc: uid })).entries.length;
+      // Delete… on the newest: the panel says it stays (its message, prose's dialog)
+      rows()[0].click();
+      panel().querySelector('[data-act="delete"]').click();
+      let said = null;
+      await untilTrue(() => (said = topDialog()) !== dlg);
+      r.newestStays = !!said && said !== dlg && /so it stays/.test(said.textContent);
+      clickIn(said, "OK");
+      await untilTrue(() => topDialog() === dlg);
       // Restore the named one: asked first, then in the editor and saved
       rows().find((x) => x.dataset.id === named.id).click();
       panel().querySelector('[data-act="restore"]').click();
@@ -2838,6 +2846,15 @@ export async function runSelfTest(app) {
       let listed = await call("history", "list", { doc: uid });
       r.alternate = listed.versions.length === 2 && listed.versions.find((x) => x.current)?.name === "Long version" && textOf().includes("Big edit.");
       await untilTrue(() => panel().querySelector(".labapp-history-version")?.selectedOptions[0]?.textContent.startsWith("Long version"));
+      // A name already taken: History's words, in prose's message
+      panel().querySelector('[data-act="renameversion"]').click();
+      await untilTrue(() => (ask = topDialog()) !== dlg);
+      ask.querySelector("input").value = "Main";
+      clickIn(ask, "OK");
+      await untilTrue(() => (said = topDialog()) !== dlg && said !== ask && /already a version/.test(said.textContent));
+      r.nameTaken = !!said && /already a version called/.test(said.textContent);
+      clickIn(said, "OK");
+      await untilTrue(() => topDialog() === dlg);
       clickIn(dlg, "Close");
       await p;
       endText("Only in the long version.");
