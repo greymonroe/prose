@@ -188,7 +188,7 @@ takes it away. Settings ▸ Buttons turns the callouts off (the buttons' plain t
 | Insert | Picture, Table, Equation, Numbered Equation, Footnote, Link, Abstract, Page Break, Landscape Pages, Chapter from Paper (in a dissertation), Table from File, Value from File, Supplementary Information, Data File |
 | Layout | The journal (any of the 16 in mosaic, the in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
 | References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Cross-reference, Abbreviations (the pane), List of Abbreviations |
-| Review | Track Changes, Accept, Reject, Previous/Next change, Accept All, Reject All, New Comment, Reply, Resolve, Delete, Compare, Combine, Annotated PDF, Response to Reviewers (and in a response: Update Line Numbers, Changes Shown; in its manuscript: Line Reference, Quote in Response) |
+| Review | Track Changes, Accept, Reject, Previous/Next change, Accept All, Reject All, New Comment, Reply, Resolve, Delete, Compare, Side by Side, Combine, Annotated PDF, Response to Reviewers (and in a response: Update Line Numbers, Changes Shown; in its manuscript: Line Reference, Quote in Response) |
 | View | **Pages Beside** (the usual view: a clean column to type in, the real pages beside it, which you can hide) or **Print Layout** (pages as sheets), Typeset Pages, Navigation Pane, Compact Ribbon, Auto-Switch Tabs, Zoom (Zoom…, 100%, Page Width, Whole Page), Appearance (Light, Dark or the system's; the accent colour; White Page; Glass), Highlights (comments' and search matches' colours) |
 | Picture | (while a figure is selected) Crop, To the Drawing, Whole Page, Replace Picture, Choose Page, Alt Text, Move Up, Move Down, Keep Here, Relabel |
 | Table | (while the cursor is in a table) Insert Above/Below/Left/Right, Delete Row/Column/Table, Merge Cells, Split Cell, Header Row, Note; for a table linked to a file, Update Now and Unlink |
@@ -944,9 +944,23 @@ Track Changes on doesn't flip tabs.
     changed paragraph); No Markup; or Original (as if rejected, read only).
   - **Review ▸ Reviewers:** hide one person's changes, or accept or reject all of them at once.
   - **Review ▸ Compare:** compares this document with another version of it (a Word file back
-    from a co-author, or another prose document). The differences open as tracked changes in a
-    window of their own. With a Word file, what Word has for prose's own (citations and
+    from a co-author, or another prose document), in a window of its own. The dialog asks how to
+    show the differences, and remembers your choice: **as tracked changes**, to accept or reject as
+    usual, or **side by side**. With a Word file, what Word has for prose's own (citations and
     cross-references as text, caption labels, the reference list) doesn't count as a change.
+  - **Side by side:** the older version on the left as it was, the newer on the right as it is.
+    Words that were removed are lit on the left and words that were added on the right; a changed
+    paragraph is tinted on both sides. Every paragraph sits level with its counterpart, with hatched
+    blank space where one side has nothing; a paragraph that was rewritten sits beside the one it
+    replaced. A paragraph, figure or table that **moved** has its own colour, and the blank space
+    across from each of its places holds a note ("Moved down ↓", "Moved here from above ↑") that
+    takes you to the other; its edited words are lit too. **Previous** and **Next** (⌥↑, ⌥↓) step
+    through the differences with a count ("4 of 31 differences"), and the strip beside the
+    scrollbar marks where they all are: click it to go there. The view is read only.
+    **Tracked Changes** (or Esc) shows the same differences in the document to accept or reject,
+    and **Review ▸ Side by Side** brings the two versions back, without what you've accepted or
+    rejected since. Side by Side works on any document with tracked changes, not only a
+    comparison: the left is the text without them, the right with them.
   - **Review ▸ Combine:** co-authors' copies folded into this document, several at once (Word files
     back from them, Google Docs downloaded as Word, or prose documents). Each is compared with the
     version that was sent to them, so only what they changed comes in, as tracked changes under
@@ -1486,7 +1500,10 @@ Track Changes on doesn't flip tabs.
     makes the one you choose the document as it is, and saves it: it's kept as a new checkpoint
     ("Restored from …"), so nothing after it is lost and a restore can be undone by restoring the
     one before. **Open as Copy…** saves a checkpoint as a document of its own and opens it; its
-    History starts with this document's, up to that checkpoint. **Name…** names a checkpoint;
+    History starts with this document's, up to that checkpoint. **Compare…** compares the
+    checkpoint you choose with the document as it is now, or with any other checkpoint, in a
+    window of its own: side by side (the older on the left, see Review ▸ Compare) or as tracked
+    changes. **Name…** names a checkpoint;
     **Delete…** removes one (asked first; the newest, which is the document as it is, stays).
   - **Alternate versions:** **New Alternate Version…** starts another line of the document from the
     checkpoint you choose (a shorter abstract, a version for another journal) and opens it; the

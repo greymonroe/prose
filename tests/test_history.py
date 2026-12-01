@@ -278,3 +278,32 @@ def test_author_and_problem_report(home):
     assert api._history_author() == "Details Name"
     shown = diagnostics.settings_shown({"history": {"enabled": True, "duplicates": "own", "every_minutes": 10}})
     assert shown["history"] == {"enabled": True, "duplicates": "own", "every_minutes": 10}
+
+
+def test_two_checkpoints_compared_and_one_with_the_document_as_it_is(home):
+    """File ▸ History… ▸ Compare…: the older version's text as the original and the newer's as the
+    revised, each side's name, and how to show them, handed to the editor (one window)."""
+    api = api_()
+    ws = api.new_document()["docId"]
+    path = str(home / "paper.pwf")
+    res = save(api, ws, "First.", path)
+    turn_on(api)
+    settings = {"journal": "nature", "id": res["id"]}
+    save(api, ws, "Second.", path, settings)
+    save(api, ws, "Third.", path, settings)
+    entries = api.history("list", {"doc": res["id"]})["entries"]
+    by_text = {text_of(api.version_pandoc(ws, res["id"], e["id"])["pandoc"]): e["id"] for e in entries}
+    assert {"First.", "Second.", "Third."} <= set(by_text)
+    names = {"old": "paper, earlier", "new": "paper, later"}
+    job = api.history_compare(ws, res["id"], by_text["First."], by_text["Second."], doc("Unsaved."), [], settings, names, "Ann", True, "beside")
+    assert (text_of(job["original"]), text_of(job["revised"])) == ("First.", "Second.")
+    assert (job["oldName"], job["newName"], job["view"], job["author"]) == ("paper, earlier", "paper, later", "beside", "Ann")
+    assert job["docId"] != ws and job["docId"] in api.workspaces, "a document of its own for the comparison"
+    # (with no newer checkpoint: the document as it is, unsaved changes and all)
+    now = api.history_compare(ws, res["id"], by_text["Second."], None, doc("Unsaved."), [], settings, names, "", True)
+    assert (text_of(now["original"]), text_of(now["revised"]), now["view"]) == ("Second.", "Unsaved.", "tracked")
+    # (a checkpoint that isn't there: said, and no document left behind)
+    before = set(api.workspaces)
+    with pytest.raises(Exception):
+        api.history_compare(ws, res["id"], "0" * 40, None, doc("Unsaved."), [], settings, names, "", True)
+    assert set(api.workspaces) == before

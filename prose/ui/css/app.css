@@ -1370,3 +1370,80 @@ body.show-abbrev #abbrevpane { display: flex; flex-direction: column; }
 .abbr-offer { position: fixed; z-index: 900; display: flex; align-items: center; gap: 8px; max-width: 380px; padding: 8px 10px; font: 12.5px var(--ui); color: var(--ink);
   background: var(--surface); border: 1px solid var(--line-color); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .16); }
 .abbr-offer span { flex: 1; line-height: 1.35; }
+
+/* 40. Side by Side (Review ▸ Side by Side, Compare… ▸ side by side: sidebyside.js): a document's
+   tracked changes as two versions next to each other, over the ribbon and the page. Both panes draw
+   the same document; each hides the other's words, and keeps the room of the other's paragraphs. */
+.cmp-view-label { margin: 12px 0 2px; }
+.compare-ask .cmp-other { width: 100%; margin: 2px 0 4px; }
+/* (it lies over the ribbon's and the page's rows: those keep their places by name, since a grid puts
+   nothing by itself where something already is) */
+#app > #ribbon { grid-row: 1; grid-column: 1; } #app > #main { grid-row: 2; grid-column: 1; } #app > #status { grid-row: 3; grid-column: 1; }
+.sbs { grid-row: 1 / 3; grid-column: 1; z-index: 850; display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; background: var(--desk); outline: none;
+  --sbs-moved: #7a4fc4;
+  --sbs-del-soft: color-mix(in srgb, var(--del) 9%, var(--page)); --sbs-del-strong: color-mix(in srgb, var(--del) 30%, var(--page));
+  --sbs-ins-soft: color-mix(in srgb, var(--ins) 9%, var(--page)); --sbs-ins-strong: color-mix(in srgb, var(--ins) 30%, var(--page));
+  --sbs-moved-soft: color-mix(in srgb, var(--sbs-moved) 11%, var(--page)); }
+.sbs-bar { display: flex; align-items: center; gap: 18px; padding: 7px 14px; background: var(--chrome); border-bottom: 1px solid var(--line-color); font: 13px var(--ui); color: var(--ink); user-select: none; }
+.sbs-bar button { font: 13px var(--ui); color: var(--ink); background: var(--surface); border: 1px solid var(--line-color); border-radius: 6px; padding: 3px 11px; }
+.sbs-bar button:hover:not(:disabled) { background: var(--hover); }
+.sbs-bar button:disabled { opacity: .45; }
+.sbs-nav { display: flex; align-items: center; gap: 6px; }
+.sbs-count { margin-left: 6px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.sbs-legend { margin-left: auto; display: flex; gap: 14px; color: var(--ink-2); font-size: 12px; }
+.sbs-legend > span { display: flex; align-items: center; gap: 5px; }
+.sbs-key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+.sbs-key-del { background: var(--sbs-del-strong); } .sbs-key-ins { background: var(--sbs-ins-strong); }
+.sbs-key-moved { background: color-mix(in srgb, var(--sbs-moved) 30%, var(--page)); }
+.sbs-no-moves .sbs-legend-moved { display: none; }
+.sbs-body { display: grid; grid-template-columns: minmax(0, 1fr) 16px; min-height: 0; }
+.sbs-scroll { overflow-y: auto; overflow-x: hidden; min-height: 0; }
+.sbs-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); margin: 0 auto; background: var(--page);
+  max-width: calc(2 * (var(--page-w, 210mm) - var(--ml, 25mm) - var(--mr, 25mm) + 64px)); min-height: 100%; box-shadow: var(--sheet-shadow); }
+.sbs-head { position: sticky; top: 0; z-index: 2; padding: 6px 32px; font: 12px var(--ui); color: var(--ink-2); background: var(--surface-2); border-bottom: 1px solid var(--line-color);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sbs-head b { color: var(--ink); margin-right: 6px; }
+.sbs-pane { min-width: 0; }
+.sbs-head-new, .sbs-new { border-left: 1px solid var(--line-color); }
+.sbs-pane .ProseMirror { padding: 22px 32px 80px; min-height: 0; cursor: default; }
+.sbs-pane .ProseMirror table { max-width: 100%; }
+.sbs-pane .prose-figure .figure-art { overflow: hidden; }   /* (a wide picture is drawn smaller: sidebyside.js fitFigures) */
+.sbs-pane .ProseMirror span.comment { background: none; border-bottom: 0; }
+.sbs-pane .figure-meta, .sbs-pane .supp-band button { display: none; }   /* (what's there to change a figure: nothing changes here) */
+/* Words: each side shows its own, lit, and not the other's */
+.sbs-pane :is(ins, del) { color: inherit; text-decoration: none; }
+.sbs-old ins:not(:has(> .sbs-block)), .sbs-new del:not(:has(> .sbs-block)) { display: none; }
+.sbs-old del:not(:has(> .sbs-block)), .sbs-old .sbs-word-old { background: var(--sbs-del-strong); border-radius: 2px; }
+.sbs-new ins:not(:has(> .sbs-block)), .sbs-new .sbs-word-new { background: var(--sbs-ins-strong); border-radius: 2px; }
+.sbs-old .sbs-changed { background: var(--sbs-del-soft); box-shadow: -8px 0 0 var(--sbs-del-soft), 8px 0 0 var(--sbs-del-soft); }
+.sbs-new .sbs-changed { background: var(--sbs-ins-soft); box-shadow: -8px 0 0 var(--sbs-ins-soft), 8px 0 0 var(--sbs-ins-soft); }
+/* Whole paragraphs, figures, tables, list items: shown on their side; across from them their room
+   is kept blank (hatched), or the other version's paragraph sits there (paired) */
+.sbs-pane :is(ins, del):has(> .sbs-block) { display: block; }
+.sbs-pane :is(ins, del):has(> :is(li, tr, td, th).sbs-block) { display: contents; }
+.sbs-pane .sbs-block :is(ins, del):not(:has(> .sbs-block)) { display: inline; background: none; }
+.sbs-old .sbs-block.sbs-del { background: var(--sbs-del-soft); box-shadow: -8px 0 0 var(--sbs-del-soft), 8px 0 0 var(--sbs-del-soft), -11px 0 0 var(--sbs-del-strong); }
+.sbs-new .sbs-block.sbs-ins { background: var(--sbs-ins-soft); box-shadow: -8px 0 0 var(--sbs-ins-soft), 8px 0 0 var(--sbs-ins-soft), -11px 0 0 var(--sbs-ins-strong); }
+.sbs-old .sbs-block.sbs-ins, .sbs-new .sbs-block.sbs-del { visibility: hidden; }
+.sbs-old .sbs-block.sbs-ins.sbs-paired, .sbs-new .sbs-block.sbs-del.sbs-paired { display: none; }
+.sbs-old ins:has(> .sbs-block:not(.sbs-paired, li, tr, td, th)), .sbs-new del:has(> .sbs-block:not(.sbs-paired, li, tr, td, th)) {
+  background: repeating-linear-gradient(-45deg, transparent 0 5px, color-mix(in srgb, var(--ink-3) 16%, transparent) 5px 6px); border-radius: 3px; }
+.sbs-pane li.sbs-block { box-shadow: none; }   /* (no bar where the bullet is) */
+/* Moved: its own colour on each side, and a note in the blank space across from it */
+.sbs-old .sbs-block.sbs-del.sbs-moved, .sbs-new .sbs-block.sbs-ins.sbs-moved { cursor: pointer; background: var(--sbs-moved-soft);
+  box-shadow: -8px 0 0 var(--sbs-moved-soft), 8px 0 0 var(--sbs-moved-soft), -11px 0 0 color-mix(in srgb, var(--sbs-moved) 45%, var(--page)); }
+.sbs-note { height: 0; position: relative; text-indent: 0; user-select: none; }
+.sbs-old .sbs-note-new, .sbs-new .sbs-note-old { display: none; }
+.sbs-note button { position: absolute; left: 4px; top: 5px; font: 11.5px/1.3 var(--ui); color: var(--sbs-moved); background: var(--page); border: 1px solid color-mix(in srgb, var(--sbs-moved) 40%, var(--page));
+  border-radius: 10px; padding: 1px 9px; white-space: nowrap; cursor: pointer; }
+.sbs-note button:hover { background: var(--sbs-moved-soft); }
+/* The current difference (Previous, Next, a click) */
+.sbs-pane .sbs-block.sbs-current { outline: 2px solid var(--accent-strong); outline-offset: 4px; border-radius: 2px; }
+.sbs-pane .sbs-run.sbs-current { box-shadow: 0 0 0 2px var(--accent-strong); border-radius: 2px; }
+/* The overview beside the scrollbar */
+.sbs-strip { position: relative; background: var(--chrome-2); border-left: 1px solid var(--line-color); cursor: pointer; }
+.sbs-marks { position: absolute; inset: 0; }
+.sbs-mark { position: absolute; left: 3px; right: 3px; border-radius: 1.5px; background: color-mix(in srgb, var(--del) 50%, var(--ins)); }
+.sbs-mark-removed { background: var(--del); } .sbs-mark-added { background: var(--ins); } .sbs-mark-moved { background: var(--sbs-moved); }
+.sbs-mark.sbs-current { left: 0; right: 0; }
+.sbs-window { position: absolute; left: 0; right: 0; background: color-mix(in srgb, var(--ink) 13%, transparent); pointer-events: none; min-height: 6px; }

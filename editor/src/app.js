@@ -54,6 +54,7 @@ import { headingNumbersPlugin, numbersKey } from "./headings.js";
 import { PARTS, countParts, countRangeFull, limitsFor, methodsInMain, overLimits } from "./wordcount.js";
 import { sectionAt, sectionLabel, charsText } from "./sectioncount.js";
 import { compareDocs } from "./compare.js";
+import { SideBySide } from "./sidebyside.js";
 import { parseLetter, commentSections, buildResponse } from "./response.js";
 import { ThesaurusPane } from "./thesauruspane.js";
 import { CheckPane } from "./checkpane.js";
@@ -168,6 +169,10 @@ function when(t) {
   const day = dayLabel(t);
   return `${day === "Today" || day === "Yesterday" ? day.toLowerCase() : `on ${day}`} at ${clock(t)}`;
 }
+// The Compare dialogs' choice: the differences as tracked changes or the two versions side by side
+const compareViewChoice = (beside) => `<p class="cmp-view-label">Show the differences</p>
+      <label class="radio"><input type="radio" name="cmp-view" value="tracked" ${beside ? "" : "checked"}> As tracked changes: accept or reject them as usual</label>
+      <label class="radio"><input type="radio" name="cmp-view" value="beside" ${beside ? "checked" : ""}> Side by side: the older version on the left, the newer on the right, what differs lit up</label>`;
 const stamp = (t) => { const d = new Date(t * 1000), p = (n) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}`; };
 // A yes-or-no question (History's panel and settings ask them): true for yes
 const confirmBox = (title, text, yes = "OK") => openDialog({ title, body: `<p>${esc(text)}</p>`,
@@ -595,6 +600,7 @@ export class App {
       this.docChangedSoon();
       this.bibliographySoon();
       this.grammar?.soon();
+      if (this.sideBySide) this.sideBySideSoon();   // (a change accepted from the menus while Side by Side shows)
     }
     this.refreshUI();
   }
@@ -966,7 +972,7 @@ export class App {
       wordCount: () => this.wordCountDialog(),
       markupAll: () => this.setView({ markup: "all" }), markupSimple: () => this.setView({ markup: "simple" }),
       markupNone: () => this.setView({ markup: "none" }), markupOriginal: () => this.setView({ markup: "original" }),
-      reviewers: () => this.reviewersDialog(), compare: () => this.compareWith(), responseToReviewers: () => this.responseToReviewers(),
+      reviewers: () => this.reviewersDialog(), compare: () => this.compareWith(), sideBySide: () => this.toggleSideBySide(), responseToReviewers: () => this.responseToReviewers(),
       thesaurus: () => this.thesaurus.toggle(),
       checkSubmission: () => { if (this.refPane.visible) this.refPane.close(); if (this.grammarPane.visible) this.grammarPane.close(); this.checkPane.toggle(); }, submissionPackage: () => this.submissionPackage(),
       viewPrint: () => this.setView({ layout: "print" }), viewBeside: () => this.setView({ layout: "beside" }),
@@ -1368,6 +1374,8 @@ export class App {
   }
 
   load({ docId, path, name, doc, meta, settings, references, review, imported }) {
+    this.closeSideBySide();   // (the side-by-side view of the document before this one)
+    this.comparison = null;
     this.touched = false;
     this.docId = docId;
     this.path = path;
@@ -1572,7 +1580,7 @@ export class App {
       // (the file changed since it was opened or saved here: another computer, a sync, another window)
       const choice = await openDialog({ title: `“${this.name}” has changed since you opened it`,
         body: `<p>Something else saved it ${esc(when(res.changed))}: Dropbox, iCloud or Google Drive bringing a change from another computer, or the same file open in another window. Saving now would replace that version.</p>
-          <p class="note">Compare shows the two side by side as tracked changes; Save a Copy keeps both.</p>`,
+          <p class="note">Compare shows what differs between the two; Save a Copy keeps both.</p>`,
         width: 520, buttons: [{ label: "Cancel", value: null }, { label: "Compare…", value: "compare" }, { label: "Save a Copy…", value: "copy", primary: true }, { label: "Replace It", value: "replace" }] });
       if (choice === "replace") return this.save(false, suggested, true);
       if (choice === "copy") return this.save(true, suggested);
@@ -1757,6 +1765,7 @@ export class App {
             : call("history", action, p)), docId: this.settings.id || null, docName: this.name, appName: "prose",
           beforeChange: () => this.historyBeforeChange(), load: (entry) => this.historyLoad(entry),
           openCopy: (entry) => this.historyOpenCopy(entry, () => finish(null)),
+          compare: (entry) => this.historyCompare(entry, () => finish(null)),
           confirm: confirmBox, ask, message, close: () => finish(null) });
         body.appendChild(this.historyPanel.el);
         dlg.querySelector(".dialog-buttons button")?.focus();
@@ -2714,7 +2723,7 @@ export class App {
     document.body.classList.toggle("show-comments", !!v.comments);
     // Markup, as Word shows it: All Markup, Simple Markup (the text as if accepted, a bar by each
     // changed paragraph), No Markup, Original (as if rejected; read only)
-    const markup = v.markup || "all";
+    const markup = this.sideBySide ? "all" : v.markup || "all";   // (Side by Side draws the changes its own way: sidebyside.js)
     for (const m of ["all", "simple", "none", "original"]) document.body.classList.toggle(`markup-${m}`, markup === m);
     this.setZoomStyle(this.zoomNow());
     this.applyGeometry();
@@ -3761,8 +3770,9 @@ export class App {
   }
 
   // Review ▸ Compare: this document and another version of it (a Word file back from a co-author,
-  // or another prose document), the differences tracked, in a window of its own
-  async compareWith(path = null) {
+  // or another prose document), in a window of its own: the differences tracked, or (view "beside",
+  // else as last chosen) the two versions side by side (sidebyside.js)
+  async compareWith(path = null, view = null) {
     if (!path) {
       try { path = await call("choose_file", "compare"); } catch (e) { return message("Couldn't compare", e.message); }
       if (!path) return null;
@@ -3772,19 +3782,22 @@ export class App {
     try { author = await call("compare_author", path); } catch { /* the file's name */ }
     const body = document.createElement("div");
     body.className = "compare-ask";
-    body.innerHTML = `<p>Compare <b>${esc(this.name)}</b> with <b>${esc(otherName)}</b>. The comparison opens in a window of its own, with the differences as tracked changes: accept or reject them as usual.</p>
+    const beside = (view ?? this.prefs.compareView) === "beside";
+    body.innerHTML = `<p>Compare <b>${esc(this.name)}</b> with <b>${esc(otherName)}</b>. The comparison opens in a window of its own.</p>
       <label class="radio"><input type="radio" name="which" value="revised" checked> ${esc(otherName)} is the newer version: its differences show as changes</label>
       <label class="radio"><input type="radio" name="which" value="original"> ${esc(otherName)} is the older version: this document's differences show as changes</label>
+      ${compareViewChoice(beside)}
       <label class="field">Changes by<input class="cmp-author" type="text" value="${esc(author)}"></label>`;
     const ok = await openDialog({ title: "Compare Documents", body, width: 520, buttons: [{ label: "Cancel", value: false }, { label: "Compare", value: true, primary: true }] });
     if (!ok) return null;
     const revised = body.querySelector('input[name="which"]:checked').value === "revised";
     const by = body.querySelector(".cmp-author").value.trim() || author;
+    const shown = this.keepCompareView(body);
     this.flash("Comparing…", 20000);
     let res;
     try {
       res = await call("compare_start", this.docId, docToPandoc(this.view.state.doc, this.meta), this.references, this.renderSettings(this.view.state.doc),
-        this.name, path, revised, revised ? by : (this.author() || by), !this.info.windows || !!this.singleWindow);
+        this.name, path, revised, revised ? by : (this.author() || by), !this.info.windows || !!this.singleWindow, shown);
     } catch (e) { this.flash(""); return message("Couldn't compare", e.message); }
     if (res && res.opened) { this.flash("The comparison opened in a window of its own"); return res; }
     if (res) this.showComparison(res);   // (one window: here)
@@ -4182,7 +4195,101 @@ export class App {
     this.dirty = true;
     this.touched = true;
     this.updateTitle();
+    // (what each side is called in Side by Side: sidebyside.js)
+    this.comparison = { old: job.oldName || "", new: job.newName || "" };
+    if (job.view === "beside") {
+      this.openSideBySide();
+      this.flash(changes ? "The older version is on the left, the newer on the right. Tracked Changes shows the same differences to accept or reject" : "No differences: the two versions are the same", 9000);
+      return;
+    }
     this.flash(changes ? `${changes} change${changes === 1 ? "" : "s"} by ${job.author}: Review ▸ Accept or Reject (or Reviewers for all of them)` : "No differences: the two versions are the same", 9000);
+  }
+
+  // Side by Side (Review ▸ Side by Side; sidebyside.js): this document's tracked changes read as two
+  // versions next to each other, over the window; read only. A comparison names its two sides
+  toggleSideBySide() {
+    if (this.sideBySide) return this.closeSideBySide();
+    let any = !!this.comparison;
+    if (!any) this.view.state.doc.descendants((n) => { if (!any && n.marks.some((m) => m.type === schema.marks.insertion || m.type === schema.marks.deletion)) any = true; return !any; });
+    if (!any) return this.flash("Side by Side shows a document's tracked changes as two versions: this one has none (Review ▸ Compare… compares it with another)", 7000);
+    return this.openSideBySide();
+  }
+
+  openSideBySide() {
+    if (this.sideBySide) return this.sideBySide;
+    const names = this.comparison && (this.comparison.old || this.comparison.new) ? this.comparison : { old: "without the changes", new: "with the changes" };
+    // (the editor's own views, for reading: what they'd open or change does nothing here)
+    const read = new Set(["docId", "figureWidths", "figureJournal", "citeFallback", "referenceTitle", "numberedHeadings", "abbreviationList", "authorInfo"]);
+    const ctx = new Proxy({}, { get: (_t, name) => (read.has(name) ? this.ctx[name] : name === "measureCrop" ? () => Promise.reject(new Error("read only")) : name === "pageOf" ? () => "" : () => {}) });
+    this.view.dom.blur();
+    this.sideBySide = new SideBySide(this.el.app || document.getElementById("app"), {
+      doc: () => this.view.state.doc, names, nodeViews: nodeViews(ctx), keyLabel,
+      plugins: () => [headingNumbersPlugin(() => this.numberedHeadings()), parIndentPlugin(), longWordsPlugin(), supplementPlugin(), tableNotesPlugin(), refsPlugin(() => {})],
+      ready: (view) => { const refs = refsKey.getState(this.view.state); if (refs && refs.entries) view.dispatch(view.state.tr.setMeta(refsKey, refs.entries)); },
+      // (the page's fonts, sizes and look, as app.css reads them from the page)
+      dress: (el) => { el.style.cssText = this.el.page.style.cssText; for (const c of ["xref-bold"]) el.classList.toggle(c, this.el.page.classList.contains(c)); },
+      tracked: () => this.closeSideBySide(),
+    });
+    document.body.classList.add("side-by-side");
+    this.applyView();
+    this.refreshUI();
+    return this.sideBySide;
+  }
+
+  closeSideBySide() {
+    if (!this.sideBySide) return false;
+    clearTimeout(this.sideBySideTimer);
+    this.sideBySide.destroy();
+    this.sideBySide = null;
+    document.body.classList.remove("side-by-side");
+    this.applyView();
+    this.refreshUI();
+    if (this.view) this.view.focus();
+    return true;
+  }
+
+  sideBySideSoon() {
+    clearTimeout(this.sideBySideTimer);
+    this.sideBySideTimer = setTimeout(() => { if (this.sideBySide) this.sideBySide.refresh(); }, 120);
+  }
+
+  // The Compare dialogs' choice of how the differences show, kept for the next time
+  keepCompareView(body) {
+    const shown = body.querySelector('input[name="cmp-view"]:checked').value;
+    if (shown !== (this.prefs.compareView || "tracked")) {
+      this.prefs = { ...this.prefs, compareView: shown };
+      call("prefs_set", { compareView: shown }).catch(() => {});
+    }
+    return shown;
+  }
+
+  // File ▸ History… ▸ Compare…: the selected checkpoint with the document as it is, or with any
+  // other checkpoint, the older one's differences from the newer; in a window of its own
+  async historyCompare(entry, closePanel) {
+    let list = [];
+    try { list = (await call("history", "list", { doc: this.settings.id })).entries || []; } catch { list = []; }
+    const label = (e) => `${stamp(e.t).replace(".", ":")}${e.note ? ` (${e.note})` : ""}`;
+    const body = document.createElement("div");
+    body.className = "compare-ask";
+    body.innerHTML = `<p>Compare the checkpoint from <b>${esc(label(entry))}</b> with:</p>
+      <select class="cmp-other" aria-label="Compare with"><option value="">The document as it is now</option>${list.filter((e) => e.id !== entry.id).map((e) => `<option value="${esc(e.id)}">The checkpoint from ${esc(label(e))}</option>`).join("")}</select>
+      ${compareViewChoice(this.prefs.compareView === "beside")}`;
+    const ok = await openDialog({ title: "Compare Checkpoints", body, width: 520, buttons: [{ label: "Cancel", value: false }, { label: "Compare", value: true, primary: true }] });
+    if (!ok) return null;
+    const other = list.find((e) => e.id === body.querySelector(".cmp-other").value) || null;
+    const shown = this.keepCompareView(body);
+    // (the older of the two on the left; the document as it is now is the newest)
+    const [older, newer] = other && other.t < entry.t ? [other, entry] : [entry, other];
+    const names = { old: `${this.name}, ${label(older)}`, new: newer ? `${this.name}, ${label(newer)}` : `${this.name}, as it is now` };
+    const here = !this.info.windows || !!this.singleWindow;
+    let res;
+    try {
+      res = await call("history_compare", this.docId, this.settings.id, older.id, newer ? newer.id : null, docToPandoc(this.view.state.doc, this.meta), this.references,
+        this.renderSettings(this.view.state.doc), names, this.author(), here, shown);
+    } catch (e) { await message("Couldn't compare", e.message); return null; }
+    if (res && res.opened) { this.flash("The comparison opened in a window of its own"); return res; }
+    if (res) { closePanel(); this.showComparison(res); }
+    return res;
   }
 
   // Review ▸ Reviewers: each person's changes, shown or hidden (hidden: as if accepted, as in
@@ -7616,8 +7723,9 @@ export class App {
             width: "150px", options: () => [["all", "All Markup"], ["simple", "Simple Markup"], ["none", "No Markup"], ["original", "Original"]],
             value: () => this.prefs.view.markup || "all", change: (v) => this.setView({ markup: v }) }],
           [R("Reviewers", "comment", "reviewers", { title: "Whose changes show; accept or reject all of one person's" })]] },
-        { name: "Compare", items: [R("Compare", "compare", "compare", { title: "This document and another version of it (a Word file back from a co-author), the differences as tracked changes, in a window of its own" }),
+        { name: "Compare", items: [R("Compare", "compare", "compare", { title: "This document and another version of it (a Word file back from a co-author), in a window of its own: the differences as tracked changes, or the two versions side by side" }),
           R("Combine", "combine", "combine", { title: "Co-authors' copies (Word files back, Google Docs downloaded as Word) folded into this document: only what each changed since it was sent, tracked under their name" }),
+          R("Side by Side", "sideBySide", "sideBySide", { title: "This document's tracked changes as two versions next to each other: the older on the left, the newer on the right, what differs lit up (read only)" }),
           R("Annotated PDF", "pdfNotes", "annotatedPdf", { title: "A co-author's notes on a PDF of this document (Preview, Acrobat, an iPad): comments, strike-throughs and insertions as their tracked changes, handwriting and drawings as pictures" })] },
         { name: "Revision", items: [R("Response to Reviewers", "response", "responseToReviewers", { title: "A document answering the decision letter point by point (paste it), with this manuscript's comments too", shown: () => this.settings.role !== "response" }),
           R("Update Line Numbers", "lines", "updateLineNumbers", { title: "Work out the line references again from the manuscript as it stands", shown: () => this.settings.role === "response" }),
@@ -7843,7 +7951,7 @@ export class App {
         { title: "Simple Markup", action: "markupSimple", check: this.prefs.view.markup === "simple" },
         { title: "No Markup", action: "markupNone", check: this.prefs.view.markup === "none" },
         { title: "Original", action: "markupOriginal", check: this.prefs.view.markup === "original" },
-        { title: "Reviewers…", action: "reviewers" }, { title: "Compare Documents…", action: "compare" }, { title: "Combine Co-authors' Copies…", action: "combine" },
+        { title: "Reviewers…", action: "reviewers" }, { title: "Compare Documents…", action: "compare" }, { title: "Side by Side", action: "sideBySide" }, { title: "Combine Co-authors' Copies…", action: "combine" },
         { title: "Response to Reviewers…", action: "responseToReviewers" }, "-",
         { title: "Thesaurus", action: "thesaurus", keys: "⇧F7" },
         { title: "Word Count…", action: "wordCount" }, "-",

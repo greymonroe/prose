@@ -233,6 +233,28 @@ async function clickAt(x, y, { command = false, shift = false, clicks = 1, to = 
   }
 }
 
+// Two versions of a short paper with every kind of difference (words changed, a paragraph removed,
+// one added, one rewritten, one moved, one moved and edited, a list item added), compared and shown
+// side by side (sidebyside.js): for the scene and the self-test
+export function besideSample(app) {
+  const N = schema.nodes, t = (x) => schema.text(x), p = (x) => N.paragraph.create(null, t(x)), h = (x) => N.heading.create({ level: 1 }, t(x));
+  const li = (x) => N.list_item.create(null, [p(x)]);
+  const sampled = "Trees were sampled in June at two sites along the northern edge of the orchard, where the soil is shallow and the rows run east to west.";
+  const scanned = "Leaf area was measured with a flatbed scanner and the images were processed in batches of forty.";
+  const models = "Statistical analyses were carried out with mixed models fitted by restricted maximum likelihood, with tree as a random effect.";
+  const moved = "All plant material was collected under permit and the voucher specimens were deposited in the university herbarium.";
+  const older = N.doc.create(null, [N.title.create(null, t("Leaf shape in orchards")), h("Methods"), p(moved), p(sampled), p("Weather was not recorded."), p(scanned),
+    N.bullet_list.create(null, [li("First site"), li("Second site")]), p("Shoots were counted by hand."), p(models), h("Results"), p("Leaves differed between the sites.")]);
+  const newer = N.doc.create(null, [N.title.create(null, t("Leaf shape in sunflower orchards")), h("Methods"),
+    p(sampled.replace("June", "July").replace("two sites", "three sites").replace("where the soil is shallow and the rows run east to west", "where the soil is shallow, the trees are older, the canopy is denser and the rows run from east to west across a gentle slope that drains towards the river")),
+    p(scanned), N.bullet_list.create(null, [li("First site"), li("A third site, added in the second season"), li("Second site")]),
+    p("Every shoot longer than five centimetres was tagged in spring, then counted again in autumn by two people working independently, and the two counts were averaged for each tree before any analysis."),
+    p(models), p(moved.replace("university herbarium", "national herbarium")), h("Results"), p("Leaves differed between the sites."), p("Shoot number did not differ.")]);
+  app.showComparison({ docId: app.docId, original: docToPandoc(older, {}), revised: docToPandoc(newer, {}), references: [], settings: { journal: "nature" }, author: "Sam",
+    name: "leaf-v2 compared with leaf-v1", oldName: "leaf-v1", newName: "leaf-v2", view: "beside" });
+  return app.sideBySide;
+}
+
 export async function scene(app, which) {
   const v = app.view, N = schema.nodes;
   app.dirty = false;
@@ -254,6 +276,36 @@ export async function scene(app, which) {
     document.querySelector('.ribbon-tab[data-tab="review"]')?.click();
     await new Promise((r) => setTimeout(r, 100));
     document.querySelector('#ribbon [data-tip-name="Thesaurus"]')?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 900));
+  } else if (which === "side-by-side" || which === "side-by-side-dark") {
+    // Review ▸ Compare… ▸ side by side: the older version left, the newer right, the third difference current
+    await app.setTheme({ theme: which === "side-by-side-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+    const view = besideSample(app);
+    await new Promise((r) => setTimeout(r, 300));
+    view.act("next"); view.act("next"); view.act("next");
+  } else if (which === "side-by-side-objects") {
+    // Side by side with what isn't plain text: a figure moved (its legend edited), a table with a
+    // cell changed, one with a row added (its two versions beside each other), a citation, an equation added
+    const t = (x) => schema.text(x), p = (...x) => N.paragraph.create(null, x.map((y) => (typeof y === "string" ? t(y) : y)));
+    const info = await call("selftest_figure", app.docId);
+    app.references = [{ id: "smith2020", type: "article-journal", title: "Light shapes the leaves of a shoot", author: [{ family: "Smith", given: "Ann" }], issued: { "date-parts": [[2020]] }, "container-title": "Plant Cell" }];
+    const cell = (x, head) => (head ? N.table_header : N.table_cell).create(null, [N.paragraph.create(null, x ? t(x) : null)]);
+    const table = (id, cap, rows) => N.table_figure.create({ id }, [N.table_caption.create(null, t(cap)), N.table.create(null, rows.map((r, i) => N.table_row.create(null, r.map((c) => cell(c, i === 0)))))]);
+    const fig = (cap) => N.figure.create({ id: "fig-shotch", asset: info.asset, width: info.width, height: info.height, cropTop: info.crop_top || 0, cropBottom: info.crop_bottom || 0, autocrop: true }, N.figcaption.create(null, t(cap)));
+    const cite = () => N.citation.create({ keys: ["smith2020"] }), ref = () => N.xref.create({ target: "fig-shotch" });
+    const intro = "Affected trees share the same shade responses in every orchard that we visited over the two seasons";
+    const older = N.doc.create(null, [N.title.create(null, t("Shade responses in sunflower")), N.heading.create({ level: 1 }, t("Results")),
+      fig("Variant allele frequencies in each tree."), p(`${intro} `, cite(), " (", ref(), ")."),
+      table("tbl-a", "Heights of the trees.", [["Tree", "Height (m)"], ["SFL-1", "4.2"], ["SFL-2", "3.8"]]),
+      table("tbl-b", "Shoots on each tree.", [["Tree", "Shoots"], ["SFL-1", "31"]]), p("The two measures agreed closely across all of the trees.")]);
+    const newer = N.doc.create(null, [N.title.create(null, t("Shade responses in sunflower")), N.heading.create({ level: 1 }, t("Results")),
+      p(`${intro} `, cite(), " (", ref(), ")."),
+      table("tbl-a", "Heights of the trees.", [["Tree", "Height (m)"], ["SFL-1", "4.6"], ["SFL-2", "3.8"]]),
+      fig("Variant allele frequencies in each tree, by site."),
+      table("tbl-b", "Shoots on each tree.", [["Tree", "Shoots"], ["SFL-1", "31"], ["SFL-2", "12"]]),
+      N.math_display.create({ tex: "h = a + b\\,s" }), p("The two measures agreed closely across all of the trees.")]);
+    app.showComparison({ docId: app.docId, original: docToPandoc(older, {}), revised: docToPandoc(newer, {}), references: app.references, settings: { journal: "nature" }, author: "Sam",
+      name: "shade-v2 compared with shade-v1", oldName: "shade-v1", newName: "shade-v2", view: "beside" });
     await new Promise((r) => setTimeout(r, 900));
   } else if (which === "history" || which === "history-dark" || which === "history-settings") {
     // File ▸ History…: a document with saves, a named checkpoint and an alternate version (history,
@@ -2891,6 +2943,61 @@ export async function runSelfTest(app) {
     return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
+  await check("File ▸ History… ▸ Compare…: a checkpoint compared with the document as it is, or with another checkpoint, side by side: the older one on the left under its date, the newer on the right, unsaved changes and all", async () => {
+    const r = {};
+    await ensureSaved("history-compare-alone");
+    const before = app.prefs.compareView || "tracked";
+    try {
+      if (!app.historyOn()) await historySwitch(true);
+      endText("Compare base.");
+      await app.save(false);
+      endText("Compare later.");
+      await app.save(false);
+      endText("Not saved yet.");
+      const name = app.name;
+      const p = app.openHistory();
+      const dlg = await settleDialog();
+      const panel = () => dlg.querySelector(".labapp-history");
+      const rows = () => [...(panel()?.querySelectorAll(".labapp-history-row") || [])];
+      await untilTrue(() => rows().length >= 2);
+      r.button = !!panel().querySelector('[data-act="compare"]');
+      rows()[1].click();   // (the save before the last: "Compare base.")
+      await wait(40);
+      panel().querySelector('[data-act="compare"]').click();
+      const asking = () => [...document.querySelectorAll("dialog[open]")].find((d) => d.querySelector(".cmp-other"));
+      await untilTrue(() => !!asking());
+      const ask = asking();
+      const options = [...ask.querySelectorAll(".cmp-other option")];
+      r.choices = options.length >= 2 && options[0].textContent === "The document as it is now" && ask.querySelector(".cmp-other").value === "" && ask.querySelectorAll('input[name="cmp-view"]').length === 2;
+      ask.querySelector('input[name="cmp-view"][value="beside"]').checked = true;
+      ask.querySelector(".dialog-buttons button.primary").click();
+      await untilTrue(() => !!app.sideBySide);
+      await p;   // (the panel closed for it)
+      await wait(200);
+      const sbs = app.sideBySide;
+      const seen = (side) => {
+        const root = sbs.el.querySelector(`.sbs-${side} .ProseMirror`), walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        let out = "";
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.parentElement.getClientRects().length && getComputedStyle(n.parentElement).visibility !== "hidden") out += `${n.nodeValue} `;
+        return out;
+      };
+      const old = seen("old"), now = seen("new");
+      r.older = /Compare base\./.test(old) && !/Compare later|Not saved yet/.test(old);
+      r.newer = /Compare base\./.test(now) && /Compare later\./.test(now) && /Not saved yet\./.test(now);
+      const heads = [sbs.el.querySelector(".sbs-head-old").textContent, sbs.el.querySelector(".sbs-head-new").textContent];
+      r.heads = heads[0].includes(`${name}, 20`) && heads[1].includes(`${name}, as it is now`);
+      r.unsavedCopy = !app.path && app.settings.id == null;   // (the comparison is a document of its own, not the one compared)
+    } finally {
+      app.closeSideBySide();
+      app.dirty = false;
+      app.prefs = { ...app.prefs, compareView: before };
+      await call("prefs_set", { compareView: before }).catch(() => {});
+      for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) clickIn(d, "Cancel") || clickIn(d, "Close");
+      await historySwitch(false);
+    }
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
+  });
+
   await check("Settings ▸ History: every option, off until it's switched on (asked first); a choice is kept as it's made; the File menu follows", async () => {
     const r = {};
     try {
@@ -5366,6 +5473,108 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { asked, marked, named, accepted };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, del: kinds("deletion"), ins: kinds("insertion"), authors: [...authors], name: app.name, text: v.state.doc.textContent });
+  });
+
+  await check("Compare Documents side by side: the dialog's choice opens the older version on the left and the newer on the right, each showing only its own words, lit; rows level; Next counts through the differences; Tracked Changes and Review ▸ Side by Side switch between the two views", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const p = (text) => N.paragraph.create(null, schema.text(text));
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.path = `${dir}/beside-b.prose`;
+    app.name = "beside-b";
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [p("Alpha delta gamma."), p("Second paragraph."), p("Third.")]));
+    await app.save(false);
+    app.dirty = false;
+    await app.newDocument(true);
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [p("Alpha beta gamma."), p("Second paragraph.")]));
+    app.name = "beside-a";
+    const before = app.prefs.compareView || "tracked";
+    const done = app.compareWith(`${dir}/beside-b.prose`);
+    const dlg = await settleDialog();
+    const radios = [...dlg.querySelectorAll('input[name="cmp-view"]')];
+    const asked = radios.length === 2 && radios.find((r) => r.checked)?.value === before;
+    radios.find((r) => r.value === "beside").checked = true;
+    dlg.querySelector(".dialog-buttons button.primary").click();
+    await done;
+    await wait(200);
+    const sbs = app.sideBySide;
+    if (!sbs) return JSON.stringify({ asked, opened: false });
+    const kept = app.prefs.compareView === "beside";
+    // (the words a side shows: not those hidden from it)
+    const seen = (side) => {
+      const root = sbs.el.querySelector(`.sbs-${side} .ProseMirror`), walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let out = "";
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.parentElement.getClientRects().length && getComputedStyle(n.parentElement).visibility !== "hidden") out += `${n.nodeValue} `;
+      return out.replace(/\s+/g, " ").trim();
+    };
+    const old = seen("old"), now = seen("new");
+    const sides = /Alpha beta gamma\./.test(old) && !/delta|Third/.test(old) && /Alpha delta gamma\./.test(now) && /Third\./.test(now) && !/beta/.test(now);
+    const heads = /Older\s*beside-a/.test(sbs.el.querySelector(".sbs-head-old").textContent) && /Newer\s*beside-b/.test(sbs.el.querySelector(".sbs-head-new").textContent);
+    const lit = (sel) => { const el = sbs.el.querySelector(sel); return !!el && getComputedStyle(el).backgroundColor !== "rgba(0, 0, 0, 0)" && getComputedStyle(el).textDecorationLine === "none"; };
+    const marked = lit(".sbs-old del") && lit(".sbs-new ins");
+    const topOf = (side, text) => [...sbs.el.querySelectorAll(`.sbs-${side} .ProseMirror p`)].find((el) => el.textContent === text)?.getBoundingClientRect().top;
+    const level = Math.abs(topOf("old", "Second paragraph.") - topOf("new", "Second paragraph.")) < 0.6;
+    const counted = sbs.count.textContent === "2 differences" && sbs.marks.children.length === 2;
+    sbs.el.querySelector("[data-act=next]").click();
+    const first1 = sbs.count.textContent === "1 of 2 differences" && !!sbs.el.querySelector(".sbs-new .sbs-run.sbs-current");
+    sbs.el.querySelector("[data-act=next]").click();
+    const second = sbs.count.textContent === "2 of 2 differences" && !!sbs.el.querySelector(".sbs-new .sbs-block.sbs-current");
+    const readOnly = sbs.views.old.editable === false && sbs.views.new.editable === false;
+    sbs.el.querySelector("[data-act=tracked]").click();
+    await wait(40);
+    const kinds = (kind) => { const out = []; v.state.doc.descendants((n) => { if (n.marks.some((m) => m.type.name === kind)) out.push(n.isText ? n.text : `[${n.textContent}]`); return true; }); return out.join(" "); };
+    const tracked = !app.sideBySide && !document.querySelector(".sbs") && kinds("deletion") === "beta" && kinds("insertion") === "delta [Third.]";
+    app.run("sideBySide");
+    await wait(60);
+    const again = !!app.sideBySide && document.body.classList.contains("side-by-side");
+    // (a change accepted while it shows: drawn again without it)
+    app.run("acceptAll");
+    await wait(300);
+    const followed = !!app.sideBySide && app.sideBySide.count.textContent === "No differences";
+    app.closeSideBySide();
+    app.prefs = { ...app.prefs, compareView: before };
+    await call("prefs_set", { compareView: before }).catch(() => {});
+    app.dirty = false;
+    const got = { asked, kept, sides, heads, marked, level, counted, first1, second, readOnly, tracked, again, followed };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, old, now });
+  });
+
+  await check("Side by Side keeps every row level through a paragraph that got longer, one rewritten, one added, one removed and a list item added; a moved paragraph is shown as moved, with a note across from each place that goes to the other", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const sbs = besideSample(app);
+    await wait(300);
+    if (!sbs) return "not opened";
+    const paras = (side) => [...sbs.el.querySelectorAll(`.sbs-${side} .ProseMirror :is(p, h2, li)`)].filter((el) => getComputedStyle(el).visibility !== "hidden" && el.getClientRects().length);
+    const tops = (side) => new Map(paras(side).map((el) => [el.textContent, el.getBoundingClientRect().top]));
+    const a = tops("old"), b = tops("new");
+    // (what both versions have, word for word: at the same height on both sides)
+    const shared = [...a.keys()].filter((k) => b.has(k));
+    const off = shared.filter((k) => Math.abs(a.get(k) - b.get(k)) > 0.6);
+    const level = shared.length >= 8 && !off.length;
+    const height = (side) => sbs.el.querySelector(`.sbs-${side} .ProseMirror`).getBoundingClientRect().height;
+    const equal = Math.abs(height("old") - height("new")) < 0.6;
+    // (the rewritten paragraph beside the one it replaced, tops level)
+    const pair = Math.abs([...a].find(([k]) => /^Shoots were counted/.test(k))[1] - [...b].find(([k]) => /^Every shoot longer/.test(k))[1]) < 0.6;
+    const moved = sbs.diff.moves.length === 1 && sbs.el.querySelectorAll(".sbs-old .sbs-moved.sbs-del").length === 1 && sbs.el.querySelectorAll(".sbs-new .sbs-moved.sbs-ins").length === 1;
+    const shown = (el) => !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+    const noteOld = sbs.el.querySelector(".sbs-old .sbs-note-old button"), noteNew = sbs.el.querySelector(".sbs-new .sbs-note-new button");
+    const notes = shown(noteOld) && shown(noteNew) && !shown(sbs.el.querySelector(".sbs-old .sbs-note-new button")) && /Moved here from above/.test(noteOld.textContent) && /Moved down/.test(noteNew.textContent);
+    // (the edited word in the moved paragraph, lit on each side)
+    const words = sbs.el.querySelector(".sbs-old .sbs-moved .sbs-word-old")?.textContent === "university" && sbs.el.querySelector(".sbs-new .sbs-moved .sbs-word-new")?.textContent === "national";
+    sbs.scroller.scrollTop = sbs.scroller.scrollHeight;
+    noteOld.click();
+    await wait(60);
+    const view = sbs.scroller.getBoundingClientRect(), place = sbs.el.querySelector(".sbs-old .sbs-moved.sbs-del").getBoundingClientRect();
+    const went = place.top >= view.top && place.bottom <= view.bottom && /of \d+ differences/.test(sbs.count.textContent);
+    const kinds = sbs.diff.stops.map((s) => s.kind).join();
+    const strip = sbs.marks.children.length === sbs.diff.stops.length && !!sbs.marks.querySelector(".sbs-mark-moved");
+    // (nothing in either pane scrolls sideways or by itself)
+    const tidy = [...sbs.el.querySelectorAll(".sbs-pane")].every((el) => el.scrollWidth <= el.clientWidth + 1);
+    app.closeSideBySide();
+    app.dirty = false;
+    const got = { level, equal, pair, moved, notes, words, went, strip, tidy };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, off, kinds, shared: shared.length, view: [view.top, view.bottom], place: [place.top, place.bottom], count: sbs.count.textContent });
   });
 
   await check("Response to Reviewers: a pasted decision letter split into reviewers and points, the manuscript's comments too, each with a Response", async () => {

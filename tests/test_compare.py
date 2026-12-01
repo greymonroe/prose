@@ -75,3 +75,21 @@ def test_its_own_word_export_shows_no_changes_and_edits_show(api, tmp_path):
     got = compare(pd, edited, "revised", refs)
     kinds = sorted((c["kind"], c["text"]) for c in got["list"])
     assert kinds == [("deletion", "shape"), ("insertion", "Added later."), ("insertion", "form")], got["list"]
+
+
+def test_compare_start_names_each_side_and_says_how_to_show_them(api, tmp_path):
+    """Review ▸ Compare…: the versions handed to the editor (one window) with what each side is
+    called, older and newer, and the view chosen in the dialog (tracked changes unless side by side)."""
+    from prose import docfile, pandoc_io
+    other = str(tmp_path / "theirs.prose")
+    theirs = pandoc_io.md_to_json("Their words.")
+    tmp = api.workspace(api.new_document()["docId"])
+    docfile.save(other, pandoc_io.json_to_md(theirs), {"comments": {}}, [], {"journal": "nature"}, tmp.assets, [], theirs)
+    doc_id = api.new_document()["docId"]
+    mine = pandoc_io.md_to_json("My words.")
+    job = api.compare_start(doc_id, mine, [], {"journal": "nature"}, "mine", other, True, "", True, "beside")
+    assert (job["oldName"], job["newName"], job["view"]) == ("mine", "theirs", "beside")
+    assert job["original"] == mine
+    back = api.compare_start(doc_id, mine, [], {"journal": "nature"}, "mine", other, False, "", True)
+    assert (back["oldName"], back["newName"], back["view"]) == ("theirs", "mine", "tracked")
+    assert back["revised"] == mine

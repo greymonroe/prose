@@ -430,10 +430,13 @@ class Api:
         return os.path.splitext(os.path.basename(path))[0]
 
     def compare_start(self, doc_id: str, pandoc: dict, references: list, settings: dict, name: str,
-                      other: str, other_is_revised: bool = True, author: str = "", here: bool = False) -> dict:
+                      other: str, other_is_revised: bool = True, author: str = "", here: bool = False,
+                      view: str = "tracked") -> dict:
         """Load the other version (a Word file or a prose document) into a new document's folder,
         with this document's figures, and open a window that compares them (or, with one window,
-        hand the versions back): {"opened": True} or the versions for the editor to compare."""
+        hand the versions back): {"opened": True} or the versions for the editor to compare. view:
+        how that window shows them, "tracked" (changes to accept or reject) or "beside" (the two
+        versions side by side, editor/src/sidebyside.js)."""
         ws = self._new_workspace()
         try:
             got = self._word_into(other, ws) if other.lower().endswith(".docx") else self._prose_into(other, ws)
@@ -452,7 +455,15 @@ class Api:
                "settings": settings, "author": author or self.compare_author(other),
                # (a Word file: what Word has for prose's own is set aside when comparing, compare.js)
                "wordSide": ("revised" if other_is_revised else "original") if other.lower().endswith(".docx") else None,
-               "name": f"{name} compared with {other_name}" if other_is_revised else f"{other_name} compared with {name}"}
+               "name": f"{name} compared with {other_name}" if other_is_revised else f"{other_name} compared with {name}",
+               # (what each side is called, side by side)
+               "oldName": name if other_is_revised else other_name, "newName": other_name if other_is_revised else name,
+               "view": "beside" if view == "beside" else "tracked"}
+        return self._compare_open(job, here)
+
+    def _compare_open(self, job: dict, here: bool) -> dict:
+        """A comparison's versions to a window of its own ({"opened": True}), or handed back (one
+        window, or here) for the editor to compare."""
         if here or self._new_window is None or not self._windows:
             return job
         token = uuid.uuid4().hex
@@ -460,6 +471,35 @@ class Api:
         self._compares[token] = job
         self._new_window(None, f"compare:{token}")
         return {"opened": True}
+
+    def history_compare(self, doc_id: str, doc_uid: str, older: str, newer: str | None, pandoc: dict, references: list,
+                        settings: dict, names: dict, author: str = "", here: bool = False, view: str = "tracked") -> dict:
+        """File ▸ History… ▸ Compare…: two of a document's checkpoints (or versions kept before
+        History), the older one's differences from the newer; newer None: from the document as it
+        is (its pandoc JSON and references). names: {"old", "new"}, what each is called. As
+        compare_start: {"opened": True}, or the versions for the editor to compare."""
+        ws = self._new_workspace()
+        try:
+            was = self._kept(doc_uid, older, ws.assets)
+            now = self._kept(doc_uid, newer, ws.assets) if newer else None
+        except Exception:
+            self.close_document(ws.id)
+            raise
+        mine = self.workspaces.get(doc_id)
+        if mine is not None and now is None:   # (the document as it is: its figures)
+            for f in os.listdir(mine.assets):
+                if not os.path.exists(os.path.join(ws.assets, f)):
+                    shutil.copyfile(os.path.join(mine.assets, f), os.path.join(ws.assets, f))
+        newest = (now.get("references") if now else references) or []
+        refs = {r.get("id"): r for r in [*(was.get("references") or []), *newest] if r.get("id")}
+        names = names or {}
+        job = {"docId": ws.id, "original": was["pandoc"], "revised": now["pandoc"] if now else pandoc,
+               "references": list(refs.values()), "settings": (now.get("settings") if now else settings) or settings,
+               "author": author or "Compared", "wordSide": None,
+               "name": f"{names.get('new') or 'Newer'} compared with {names.get('old') or 'older'}",
+               "oldName": names.get("old") or "", "newName": names.get("new") or "",
+               "view": "beside" if view == "beside" else "tracked"}
+        return self._compare_open(job, here)
 
     def window_with(self, pandoc: dict, settings: dict, name: str, here: bool = False) -> dict:
         """A new document (the Response to Reviewers, say) in a window of its own: {"opened": True},
