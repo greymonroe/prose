@@ -12,9 +12,8 @@ add yourself (Layout ▸ Journal ▸ My Journals… in prose, Size ▸ My Journa
 so is a `.prosejournal` file you pass to a colleague or share to a library. They are all the same
 format, so a journal you write can hold everything a built-in one has.
 
-You don't need to write code to make one. If you can fill in a form in Word, you can write a
-journal file: it's a list of labelled settings, like a Word document's **File ▸ Properties**, saved
-as text.
+You don't need to write code to make one: a journal file is a list of labelled settings, saved as
+text.
 
 ## Contents
 1. [Why JSON](#why-json)
@@ -256,7 +255,7 @@ Each left out is left as typed. `p` ({"letter": "P", "italic": true, "space": tr
 "numerals" for numbers under ten), `thousands` ({"sep": ",", "from": 4}), `percent` and `celsius`
 ({"space": false}), `latin` ({"italic": true}), `units` ({"h": "h", "s": "s", "mL": "ml", "uL":
 "µl", "L": "L"}), `ordinal` ("line" for 1st on the line, "super" for its letters raised; left out:
-raised, as Word does). `house_style_from` says for each whether the journal states it (`"stated"`) or it
+raised). `house_style_from` says for each whether the journal states it (`"stated"`) or it
 was read from its printed articles (`"print"`).
 
 ### `supplement`: the Supplementary Information

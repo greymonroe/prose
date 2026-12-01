@@ -70,7 +70,7 @@
 
 - **Extensions (16 Nov 2026, Matthew's choice):** documents are `.pwf` ("prose writing file");
   `.prose` ones from before open everywhere a document opens and Save keeps them under their own
-  names (Word's .doc until Save As). `constants.py` has `DOC_EXT` and `LEGACY_DOC_EXTS` (and
+  names until Save As. `constants.py` has `DOC_EXT` and `LEGACY_DOC_EXTS` (and
   mosaic's `.mff`, `.mosaic`, `.figasm` for figures from mosaic); the editor gets them through
   `app_info` (`docExts`, `mosaicExts`). The Mac app declares a type for each (one kind, one
   document icon). A journal's copy of a mosaic figure is named like its document
