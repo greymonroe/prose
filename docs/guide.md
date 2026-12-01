@@ -9,6 +9,7 @@ Shortcuts are written for a Mac; on Windows and Linux use **Ctrl** for **⌘**.
 - [A journal prose doesn't list](#a-journal-prose-doesnt-list)
 - [Writing](#writing)
 - [Files](#files)
+- [Updates](#updates)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 - [Known limitations](#known-limitations)
 
@@ -1632,6 +1633,42 @@ Track Changes on doesn't flip tabs.
     package the references are set in Wiley's Chicago style (author and year too).
   - **The Supplementary Information** goes beside each export as a file of its own (in the LaTeX
     zip, as a PDF).
+
+## Updates
+
+prose looks for a new version a few seconds after it opens and every 6 hours after that, and
+checks that each new version is signed with prose's release key before using it. Settings ▸
+Updates says where things stand and when it last looked.
+
+- **When a new version is out** (Settings ▸ Updates):
+  - **Install it when prose quits** (the usual choice): it downloads in the background, the status
+    bar says **prose 0.2.1 is ready**, and it installs as prose quits, by ⌘Q or by closing the last
+    window. Click the note for what's new and **Restart Now**.
+  - **Ask me first**: the status bar says **prose 0.2.1 is out**; click it for what's new, then
+    **Update Now** or **Skip This Version** (a newer version still comes).
+  - **Don't look for updates**: prose looks only when you ask.
+- **Check for Updates…** (the prose menu on a Mac; Help on Windows and Linux) looks straight away.
+- **Restart Now** asks about the document in front first: **Save and Restart**, or **Restart
+  Without Saving**, which keeps a recovery copy. Every other window's unsaved changes are kept as
+  recovery copies too, and prose offers them all back when it opens again (File ▸ Recover Unsaved
+  Changes… lists them).
+- **Test versions**: Settings ▸ Updates ▸ **Get test versions too** takes versions that are
+  newer but less tried, before everyone else has them.
+- **Go Back** (Settings ▸ Updates) installs the version before this one and skips this one from
+  then on; the next version after it installs as usual. It never goes back further than 0.2.0, the
+  first version that updates itself.
+- **If an update doesn't install**, the status bar says so; click it for why, **Try Again Now**
+  and **Show the Log** (the installer's own log). prose tries once more by itself at the next
+  quit. If it keeps failing, Help ▸ Report a Problem… with the log helps find out why.
+- Updates install into the same place as the first installation (its conda environment, and on a
+  Mac the app in Applications). One that needs new versions of the tools prose uses takes a few
+  minutes; the others about a minute. Opened while an update is installing, prose waits for it
+  first.
+- In a terminal, `prose update` says what there is; `prose update --install` installs it,
+  `--go-back` goes back a version, `--test` takes test versions.
+- prose run from its source folder doesn't update itself (use git pull), nor does 0.1.0, which
+  came before prose updated itself: install the newest version once, and it updates itself from
+  then on.
 
 ## Keyboard shortcuts
 

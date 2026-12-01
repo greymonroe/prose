@@ -3923,6 +3923,139 @@ export async function runSelfTest(app) {
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, ref: ref && ref.textContent, first });
   });
 
+  // Updates (updates.js): the updater told what to say (selftest_update), so each state shows as an
+  // installed prose would show it; Restart Now asks prose to close and install, but the self-test's
+  // window stays (api.py update_restart). Each check sets its own state and puts the real one back.
+  const upd = (() => {
+    const notes = "What's new:\n\n- Pages twice as fast\n- Figures snap to the margins";
+    const v9 = { version: "9.9.9", notes, prerelease: false, env_changed: false, approved: false, go_back: false };
+    const base = { kind: "installed", mode: "auto", channel: "stable", error: null, busy: null, failed: null, update: null, staged: null,
+      previous: null, updated: null, installing: false, log: null, checked: Date.now() / 1000 };
+    const top = () => [...document.querySelectorAll("dialog[open]")].at(-1);
+    const closeAll = () => { for (const d of document.querySelectorAll("dialog[open]")) { const b = [...d.querySelectorAll(".dialog-buttons button")].find((x) => !x.classList.contains("primary")) || d.querySelector(".dialog-buttons button"); if (b) b.click(); else d.close(); } };
+    const button = (el, text) => [...((el && el.querySelectorAll("button")) || [])].find((b) => b.textContent === text);
+    const soon = async (cond, ms = 4000) => { for (let t = 0; t < ms; t += 100) { if (await cond()) return true; await wait(100); } return !!(await cond()); };
+    const fake = async (st) => { await call("selftest_update", { ...base, ...st }); await app.updates.poll(); };
+    const chip = () => app.updates.chip;
+    const restarting = async () => (await call("update_status")).restarting;
+    const run = async (fn) => {
+      const keep = app.updates.restartDelay;
+      app.updates.restartDelay = 50;
+      try { return await fn(); } finally {
+        closeAll();
+        app.updates.restartDelay = keep;
+        await call("selftest_update", null);
+        await app.updates.poll();
+      }
+    };
+    return { notes, v9, top, closeAll, button, soon, fake, chip, restarting, run };
+  })();
+
+  await check("Updates: a downloaded update shows in the status bar (it installs when prose quits); clicking it shows What's new, and Restart Now has prose close to install it", () => upd.run(async () => {
+    await upd.fake({ staged: upd.v9, update: upd.v9 });
+    const c = upd.chip();
+    const shown = !!c && !c.hidden && c.textContent === "prose 9.9.9 is ready" && /installs when you quit/.test(c.title) && !!c.closest("#status");
+    c.click();
+    await settleDialog();
+    const dlg = upd.top();
+    const whatsNew = !!dlg && dlg.querySelector("h2").textContent === "prose 9.9.9" && dlg.querySelectorAll(".release-notes li").length === 2
+      && !!upd.button(dlg, "Restart Now") && !!upd.button(dlg, "Skip This Version") && /installs when you quit/.test(dlg.textContent);
+    upd.button(dlg, "Restart Now")?.click();
+    const restarted = await upd.soon(upd.restarting) && await upd.soon(() => /closes now and opens again/.test((upd.top() || {}).textContent || ""));
+    const r = { shown, whatsNew, restarted };
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, chip: c && [c.hidden, c.textContent, c.title], dlg: dlg && dlg.textContent });
+  }));
+
+  await check("Updates: Restart Now with unsaved changes asks first; Restart Without Saving keeps a recovery copy to offer back", () => upd.run(async () => {
+    const before = v.state.doc, wasDirty = app.dirty;
+    await upd.fake({ staged: upd.v9, update: upd.v9 });
+    endText("A change before updating.");
+    const installing = app.updates.install("update");
+    await settleDialog();
+    const dlg = upd.top();
+    const asked = !!dlg && dlg.querySelector("h2").textContent === "Unsaved changes" && !!upd.button(dlg, "Save and Restart") && !!upd.button(dlg, "Restart Without Saving");
+    upd.button(dlg, "Restart Without Saving")?.click();
+    const ok = await installing;
+    const kept = await call("selftest_recovery_exists", app.docId);
+    const r = { asked, ok, kept, restarting: await upd.restarting() };
+    await call("recovery_discard", app.docId);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, before.content));
+    app.dirty = wasDirty;
+    return Object.values(r).every(Boolean) || JSON.stringify(r);
+  }));
+
+  await check("Updates: with Ask me first a newer version shows as out, with Update Now and Skip This Version, which skips it", () => upd.run(async () => {
+    await upd.fake({ mode: "ask", update: { version: "9.9.9", notes: upd.notes, prerelease: false } });
+    const c = upd.chip();
+    const out = !c.hidden && c.textContent === "prose 9.9.9 is out";
+    c.click();
+    await settleDialog();
+    const dlg = upd.top();
+    const choices = !!upd.button(dlg, "Update Now") && !!upd.button(dlg, "Skip This Version");
+    upd.button(dlg, "Skip This Version")?.click();
+    const skipped = await upd.soon(async () => (await call("update_status")).skip === "9.9.9");
+    await call("update_skip", null);
+    const r = { out, choices, skipped };
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, chip: c.textContent, dlg: dlg && dlg.textContent });
+  }));
+
+  await check("Updates: an update that didn't install shows in the status bar, says why, and offers Try Again Now and the log", () => upd.run(async () => {
+    await upd.fake({ staged: upd.v9, failed: { version: "9.9.9", error: "the tools prose uses couldn't be updated" }, tries: 2, max_tries: 2 });
+    const c = upd.chip();
+    const shown = !c.hidden && c.textContent === "The update didn't install" && c.classList.contains("warn");
+    c.click();
+    await settleDialog();
+    const dlg = upd.top();
+    const said = !!dlg && /couldn't be updated/.test(dlg.textContent) && /won't try again by itself/.test(dlg.textContent)
+      && !!upd.button(dlg, "Try Again Now") && !!upd.button(dlg, "Show the Log");
+    const r = { shown, said };
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, chip: c.textContent, dlg: dlg && dlg.textContent });
+  }));
+
+  await check("Settings ▸ Updates: when a new version is out (install when prose quits, ask, don't look), test versions, where things stand, Restart Now and Go Back; the setting is kept with Save", () => upd.run(async () => {
+    const keepPrefs = { updates: app.prefs.updates || "auto", update_channel: app.prefs.update_channel || "stable" };
+    await upd.fake({ staged: upd.v9, update: upd.v9, previous: { version: "9.9.8", notes: "", prerelease: false } });
+    const opening = app.run("preferences");
+    await settleDialog();
+    const dlg = upd.top();
+    const sel = dlg && dlg.querySelector(".upd-mode"), test = dlg && dlg.querySelector(".upd-test");
+    const view = dlg && dlg.querySelector(".update-view");
+    await upd.soon(() => !!view && /9\.9\.9 is ready/.test(view.textContent));
+    const shown = !!sel && sel.value === keepPrefs.updates && [...sel.options].map((o) => o.value).join() === "auto,ask,off" && !!test
+      && !!view && /9\.9\.9 is ready/.test(view.textContent) && !!upd.button(view, "Restart Now") && !!upd.button(view, "Go Back to 9.9.8") && !!upd.button(view, "Check Now");
+    if (sel) sel.value = "ask";
+    dlg?.querySelector(".dialog-buttons button.primary")?.click();
+    await opening;
+    const kept = await upd.soon(async () => (await call("prefs_get")).updates === "ask");
+    app.prefs = await call("prefs_set", keepPrefs);
+    const r = { shown, kept };
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, view: view && view.textContent });
+  }));
+
+  await check("Updates: after an update, What's new shows once (in the window prose opened with)", () => upd.run(async () => {
+    await call("selftest_update", { kind: "installed", mode: "auto", updated: { version: "9.9.9", from: "9.9.8", notes: upd.notes, go_back: false } });
+    const firstWindow = app.info.firstWindow;
+    app.info.firstWindow = true;
+    try { await app.updates.poll(true); } finally { app.info.firstWindow = firstWindow; }
+    await settleDialog();
+    const dlg = upd.top();
+    const shown = !!dlg && dlg.querySelector("h2").textContent === "Updated to prose 9.9.9" && dlg.querySelectorAll(".release-notes li").length === 2;
+    return shown || (dlg ? dlg.textContent : "no dialog");
+  }));
+
+  await check("Check for Updates…: in the prose menu on a Mac, in Help elsewhere; from a source folder it says prose doesn't update itself", async () => {
+    const help = app.menuSpec().find((m) => m.title === "Help").items.some((i) => i && i.action === "checkForUpdates");
+    const where = IS_MAC ? !help : help;
+    const opening = app.run("checkForUpdates");
+    await settleDialog();
+    const dlg = document.querySelector("dialog[open]");
+    const said = !!dlg && dlg.querySelector("h2").textContent === "Check for Updates" && /source folder/.test(dlg.textContent);
+    dlg?.querySelector(".dialog-buttons button.primary")?.click();
+    await opening;
+    const r = { where, said };
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, dlg: dlg && dlg.textContent });
+  });
+
   await check("Statements entered once go under the journal's headings; the Submission Form lists what to copy; journals are compared; items move to the supplement; figure sizes are listed", async () => {
     const top = () => [...document.querySelectorAll("dialog[open]")].at(-1);
     const until = async (cond, ms = 4000) => { for (let i = 0; i < ms / 50 && !cond(); i += 1) await wait(50); return !!cond(); };

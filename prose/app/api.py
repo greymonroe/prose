@@ -118,6 +118,9 @@ class Api:
         self.lock = threading.Lock()
         self._prefs = None
         self.citations = Citations(self.prefs_get)
+        self._updater = None                   # updates.Updater, made when first needed
+        self.restart_asked = False             # Restart Now: closing keeps the recovery copies
+        self._recovered_at: dict[str, float] = {}   # (when each document's recovery copy was last kept)
 
     # 0. Windows: one per document
     @property
@@ -368,11 +371,14 @@ class Api:
             return pandoc_io.md_to_json(fh.read())
 
     def close_document(self, doc_id: str) -> bool:
-        """A document closed: saved, or its changes thrown away when asked (its recovery copy too)."""
+        """A document closed: saved, or its changes thrown away when asked (its recovery copy too).
+        Closing to install an update (Restart Now) keeps the copy: it's offered back when the new
+        version opens."""
         ws = self.workspaces.pop(doc_id, None)
         if ws:
             ws.close()
-        recovery.discard(doc_id)
+        if not self.restart_asked:
+            recovery.discard(doc_id)
         return True
 
     def _dialog_open(self, types: tuple, title: str = "") -> str | None:
@@ -750,6 +756,7 @@ class Api:
         except Exception as exc:
             recovery._log(f"{doc_id}: no copy kept ({type(exc).__name__}: {exc})")
             raise
+        self._recovered_at[doc_id] = time.time()
         return True
 
     def recovery_discard(self, doc_id: str) -> bool:
@@ -2598,6 +2605,10 @@ docfile.save(doc, sys.argv[1])
         desktop = os.path.join(home, "Desktop")
         dest = os.environ.get("PROSE_REPORT_DIR") or (desktop if os.path.isdir(desktop) else home)
         extra = {"window": "app" if self._windows else "none", "windows": len(self._windows)}
+        try:
+            extra["updates"] = f"{self.updater.kind()}, {self.updater.mode()}"
+        except Exception:   # noqa: BLE001 (the report without it)
+            pass
         path = diagnostics.report(dest, self.prefs_get(), extra, str(notes or ""))
         if not os.environ.get("PROSE_REPORT_DIR"):
             try:
@@ -2655,3 +2666,93 @@ docfile.save(doc, sys.argv[1])
             w.confirm_close = False
             w.destroy()
         return True
+
+    # 9. Updates (updates.py): looked for in the background; the editor asks how it's going
+    # (editor/src/updates.js)
+    @property
+    def updater(self):
+        if self._updater is None:
+            from ..updates import Updater
+            self._updater = Updater(self.prefs_get)
+        return self._updater
+
+    def update_status(self) -> dict:
+        return self.updater.status()
+
+    def update_check(self) -> dict:
+        """Check Now (it looks even with updates switched off)."""
+        return self.updater.check(manual=True)
+
+    def update_get(self, which: str = "update") -> dict:
+        """Download the update ("update") or the version before this one ("previous"), checked
+        and ready to install; then update_restart."""
+        from ..updates import UpdateError
+        try:
+            self.updater.get("previous" if which == "previous" else "update")
+        except UpdateError as exc:
+            raise RuntimeError(str(exc)) from None
+        return self.updater.status()
+
+    def update_restart(self) -> bool:
+        """Close prose, install the downloaded update and open it again. The calling window's
+        editor has dealt with its document first (saved, or its copy kept); every window's
+        unsaved changes are kept as recovery copies, offered back when prose opens again."""
+        if not self.updater.restart_now():
+            return False
+        self.restart_asked = True
+        if os.environ.get("PROSE_SMOKE"):
+            return True   # (the self-test's windows stay open)
+        self._keep_copies()
+        windows = list(self._windows.values())
+        for w in windows:
+            w.confirm_close = False
+        threading.Timer(0.3, lambda: [w.destroy() for w in windows]).start()   # once this answer is back with the editor
+        return True
+
+    def _keep_copies(self, wait: float = 10.0) -> None:
+        """Each window with unsaved changes keeps a recovery copy of them now (the editor's
+        writeRecovery), before the windows close without asking."""
+        asked = {}
+        for win, w in list(self._windows.items()):
+            state = self._win_state.get(win, {})
+            if state.get("dirty") and state.get("doc_id"):
+                asked[state["doc_id"]] = time.time()
+                # (in the background: a window busy elsewhere doesn't hold up the others)
+                threading.Thread(target=self._eval_quietly, args=(w, "window.PR && window.PR.app.writeRecovery()"),
+                                 daemon=True).start()
+        end = time.time() + wait
+        while asked and time.time() < end:
+            asked = {d: t for d, t in asked.items() if self._recovered_at.get(d, 0) < t}
+            time.sleep(0.05)
+        if asked:
+            recovery._log(f"{len(asked)} cop{'y' if len(asked) == 1 else 'ies'} not kept again before the update "
+                          "(the last ones kept stay)")
+
+    @staticmethod
+    def _eval_quietly(w, script: str) -> None:
+        try:
+            w.evaluate_js(script)
+        except Exception:   # noqa: BLE001 (a window closing meanwhile)
+            pass
+
+    def update_skip(self, version: str | None) -> dict:
+        """Skip this version (None: install the one skipped after all)."""
+        return self.updater.skip(version)
+
+    def update_seen(self) -> dict:
+        """What's new was read."""
+        return self.updater.seen()
+
+    def update_log(self) -> bool:
+        """Show the last update's installer log in the Finder (Explorer, the file manager)."""
+        path = self.updater.status().get("log")
+        return bool(path) and self.reveal(path)
+
+    def selftest_update(self, fake: dict | None) -> dict:
+        """Have the updater say what the editor self-test needs (PROSE_SMOKE only); None puts it back."""
+        if not os.environ.get("PROSE_SMOKE"):
+            raise PermissionError("only for the editor self-test")
+        self.updater.fake = fake
+        self.updater.restart = False
+        self.restart_asked = False
+        return self.updater.status()

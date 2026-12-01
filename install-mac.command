@@ -133,6 +133,9 @@ printf '%s\n' "$APP_DIR" > "$PREFIX/etc/prose/app_dir"
 trap - ERR
 report ok
 printf '\nprose is installed: %s/prose.app\n' "$APP_DIR"
+if [ -z "$UPDATING" ]; then
+  printf 'From now on it updates itself (Settings > Updates).\n'
+fi
 if [ -z "$PROSE_NO_OPEN" ]; then
   open "$APP_DIR/prose.app"
 fi

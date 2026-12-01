@@ -32,7 +32,9 @@ shared.configure(name=APP_NAME, thing="document", save_js="window.PR.app.saveToC
                  detail="If you don’t save, your changes will be lost.", doc_of=_doc_of)
 
 
-def install_quit(api) -> None:
-    """On a Mac, quitting asks about each unsaved document in turn (before the windows start)."""
+def install_quit(api, on_quit=None) -> None:
+    """On a Mac, quitting asks about each unsaved document in turn (before the windows start).
+    `on_quit` runs once prose is really quitting: macOS ends prose there and then, so nothing
+    after webview.start() runs (a downloaded update starts installing from it)."""
     from .._labapp.mac import close as macclose
-    macclose.install(api)
+    macclose.install(api, on_quit)

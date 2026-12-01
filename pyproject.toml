@@ -18,6 +18,7 @@ dependencies = [
     "pypdfium2>=5,<6",
     "pikepdf>=10,<11",
     "pillow>=11",
+    "cryptography>=44",   # (updates: the release key's signature)
 ]
 
 [project.scripts]

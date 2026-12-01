@@ -623,6 +623,13 @@ body.layout-print .ProseMirror { background: var(--page); }
 #status button { border: 0; background: none; padding: 1px 6px; border-radius: 4px; color: inherit; }
 #status button:hover { background: var(--chrome-2); }
 #status .status-track.on { background: var(--accent-soft); color: var(--accent-ink); }
+/* An update ready (or out, or failed): a note at the right, before the zoom (editor/src/updates.js) */
+#status .update-chip { margin-left: auto; background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
+#status .update-chip.warn { background: none; color: var(--del); }
+#status .update-chip:not([hidden]) + .zoom { margin-left: 0; }
+.whats-new .release-notes { margin: 4px 0 8px; padding-left: 20px; }
+.whats-new .notes-heading { font-weight: 600; margin-bottom: 2px; }
+.update-view .update-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 #status .zoom { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 #status .status-parts { display: contents; }
 #status .zoom-track { position: relative; display: flex; align-items: center; }

@@ -1,5 +1,6 @@
 """The menu bar on a Mac: prose, File, Edit, View, Insert, Format, Review, Window and Help, each
-command with its keyboard shortcut, as Mac apps have them. The menu bar itself is the shared
+command with its keyboard shortcut, as Mac apps have them (prose's own menu has Check for
+Updates… after About). The menu bar itself is the shared
 library's (_labapp/mac/menu.py, the same in mosaic: building it from the editor's list, ticks,
 Open Recent, the app's name); this says what is prose's: its name, its editor's object
 (window.PR), and keeping the clipboard as Word or a browser left it before a paste (macpaste.py).
@@ -22,4 +23,6 @@ def _before_edit(action: str) -> None:
         macpaste.capture()
 
 
-_shared.configure(name=APP_NAME, version=__version__, js="PR", before_edit=_before_edit)
+# (prose ▸ Check for Updates…, after About: editor/src/updates.js)
+_shared.configure(name=APP_NAME, version=__version__, js="PR", before_edit=_before_edit,
+                  app_items=[("Check for Updates…", "checkForUpdates")])

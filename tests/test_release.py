@@ -37,8 +37,9 @@ def test_the_release_tool_is_set_up_for_prose():
     assert (release.APP, release.PACKAGE, release.ROOT) == ("prose", "prose", ROOT)
     assert release.DATA == os.path.join(ROOT, "prose", "data", "updates.json") and release.repo() == "matthewwdavis/prose"
     assert (release.KEY_SERVICE, release.BACKUP_PREFIX) == ("prose release key", "prose-release-key-1")
-    assert release.SELF_UPDATES is False   # (not yet: a release is what the download link and installers give)
-    assert (updates.cfg["app"], updates.cfg["env"]) == ("prose", "PROSE") and updates.settings()["repo"] == "prose"
+    assert release.SELF_UPDATES is True   # (since 0.2.0: installed copies take the releases themselves, prose/updates.py)
+    assert updates.__name__ == "prose.updates" and release.updates is updates
+    assert (updates.shared.cfg["app"], updates.shared.cfg["env"]) == ("prose", "PROSE") and updates.settings()["repo"] == "prose"
     assert all(os.path.isfile(os.path.join(ROOT, p)) for p in release.citation_paths())   # (each release sets their version)
     # Every key listed is a whole Ed25519 public key with its id
     for k in updates.settings()["release_keys"]:

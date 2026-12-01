@@ -1,6 +1,7 @@
 {
  "owner": "matthewwdavis",
  "repo": "prose",
+ "self_updating_since": "0.2.0",
  "release_keys": [
   {
    "id": "655b9ff11d59bbbf",

@@ -50,6 +50,9 @@ def _from_elsewhere(api, paths: list[str]) -> None:
 
 def run_app(document: str | None = None) -> int:
     smoke = os.environ.get("PROSE_SMOKE", "")
+    if not smoke:   # opened again straight after quitting, while an update installs: it waits for it
+        from ..updates import wait_for_install
+        wait_for_install()
     # Windows and Linux: one prose at a time, as on a Mac. One started while another runs hands that
     # one its document and closes (singleinstance.py)
     instance = None
@@ -75,9 +78,26 @@ def run_app(document: str | None = None) -> int:
     from .. import diagnostics
     diagnostics.start_log()   # what prose prints is kept too, for Help ▸ Report a Problem
     api = Api()
+    left = threading.Lock()
+
+    def leaving():
+        """prose is closing (once, however it closes: ⌘Q, the last window, Restart Now): a
+        downloaded update starts installing (updates.py)."""
+        if not left.acquire(blocking=False):
+            return
+        try:
+            api.updater.stop()
+            api.updater.on_quit()
+        except Exception as exc:   # noqa: BLE001 (it tries again at the next quit)
+            print(f"The update couldn't start installing: {exc}", file=sys.stderr, flush=True)
     if sys.platform != "darwin" and not smoke:
         instance = singleinstance.listen(lambda paths: _from_elsewhere(api, paths))
     srv = start_server(api)
+    # Updates: this prose is open (the last one to close installs a downloaded update), and it
+    # looks shortly after starting and every 6 hours (updates.py; not in the self-test)
+    api.updater.register()
+    if not smoke and not os.environ.get("PROSE_NO_UPDATES"):
+        api.updater.start()
     base = srv.url + "ui/index.html"
     # (working folders a prose that crashed left behind, removed in the background: workspace.sweep)
     threading.Thread(target=_sweep_work, daemon=True).start()
@@ -108,8 +128,8 @@ def run_app(document: str | None = None) -> int:
             macwriting.start(api)
         except Exception as exc:   # noqa: BLE001 (the Mac's own then)
             print(f"Couldn't set the Mac's writing help: {exc}", file=sys.stderr, flush=True)
-        try:   # quitting asks about each unsaved document in turn (closing.py)
-            closing.install_quit(api)
+        try:   # quitting asks about each unsaved document in turn (closing.py); then leaving()
+            closing.install_quit(api, leaving)
         except Exception as exc:   # noqa: BLE001 (pywebview's own question asks instead)
             print(f"The quit question is unavailable: {exc}", file=sys.stderr, flush=True)
         try:   # prose's hold-a-key symbol menu in place of the Mac's accent menu (macpresshold.py)
@@ -639,10 +659,14 @@ def run_app(document: str | None = None) -> int:
     # page picture or figure preview, which crashed prose on quit ("prose quit unexpectedly").
     # Nothing else needs it: documents are saved or discarded before the window closes, nothing
     # saves in the background, and the library's atexit only frees memory.
-    # The recovery copies go too: the documents were saved, or closed without saving when asked.
+    # The recovery copies go too: the documents were saved, or closed without saving when asked
+    # (Restart Now keeps them: they're offered back when the new version opens). First, a
+    # downloaded update starts installing (os._exit skips anything left to run at exit).
     from .. import recovery
+    leaving()
     api.close_all()
-    recovery.discard_all_mine()
+    if not api.restart_asked:
+        recovery.discard_all_mine()
     if instance is not None:
         singleinstance.release(instance)
     sys.stdout.flush()

@@ -115,6 +115,7 @@ import { planAbstract, addAbstractHeadings } from "./frontmatter.js";
 import { exchangeRule } from "./grammarcore.js";
 import { Completion } from "./completion.js";
 import * as macHelp from "./machelp.js";
+import { Updates } from "./updates.js";
 import { HIGHLIGHTS, FONT_COLORS, HIGHLIGHT_HEX } from "./colors.js";
 import { baseName, dirName, isAbsolute, joinPath, splitExt } from "./paths.js";
 import { CloseTimer, exportNotes, closesByItself } from "./exportdone.js";
@@ -299,6 +300,9 @@ export class App {
     // (how long each document takes to open, in steps, for the log: openclock.js)
     this.openClock = new OpenClock((line) => call("log_error", line).catch(() => {}));
     this.info = await call("hello");
+    // (updates: the status bar's note when one is ready, What's new after one: updates.js)
+    this.updates = new Updates(this);
+    this.updates.init();
     this.launchClock = this.info.launch ? { ...this.info.launch, started } : null;
     setFallbacks(this.info.fontFallbacks);
     this.prefs = this.info.prefs;
@@ -938,6 +942,7 @@ export class App {
       toggleNumbering: () => this.toggleNumbering(), toggleFigrefs: () => this.toggleFigrefs(), toggleHouseStyle: () => this.toggleHouseStyle(), toggleOrdinals: () => this.toggleOrdinals(), keepPhrases: () => phrasesDialog(this),
       relabelFigures: () => this.relabelFigures(),
       reportProblem: () => this.reportProblem(),
+      checkForUpdates: () => this.updates.checkNow(),
       citeProse: () => citeProse(),
       sampleDocument: () => this.sampleDocument(),
       highlight: () => this.applyHighlight(this.lastHighlight || "yellow"), noHighlight: () => this.applyHighlight(null),
@@ -6574,6 +6579,7 @@ export class App {
       <h3>Buttons</h3><label class="check"><input type="checkbox" class="button-tips" ${this.prefs.buttonTips === false ? "" : "checked"}> When the pointer rests on a button for ¾ second, show what it is, its keyboard shortcut and what it does.</label>
       <h3>Exports</h3><label class="check"><input type="checkbox" class="export-close" ${this.prefs.exportAutoClose === false ? "" : "checked"}> Close the export bar when an export finishes: “Saved” shows for a few seconds, then it goes (pointing at it keeps it). It stays when the export failed, has a warning to read, or lists several files (Submission Package).</label>
       ${macHelp.settingsHTML(this.prefs, IS_MAC)}
+      ${this.updates.settingsHTML(this.prefs)}
       <h3>BibTeX files</h3><div class="bibs">${status.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("") || '<div class="muted">None</div>'}</div><button class="add-bib">Add a .bib File…</button>`;
     // Update Now: the link as typed here, downloaded again straight away
     body.querySelector(".pp-update").onclick = async () => {
@@ -6598,13 +6604,17 @@ export class App {
       body.querySelector(".bibs").innerHTML = s.bib_files.map((b) => `<div class="muted">${esc(b)}</div>`).join("");
       this.prefs = await call("prefs_get");
     };
+    // (Settings ▸ Updates: how it's going, with buttons that act straight away: updates.js)
+    this.updates.wireSettings(body);
     const ok = await openDialog({ title: "Settings", body, width: 560, buttons: [{ label: "Cancel", value: false }, { label: "Save", value: true, primary: true }] });
-    if (!ok) return;
-    this.prefs = await call("prefs_set", { user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
+    if (!ok) { this.updates.view = null; return; }
+    const before = this.prefs;
+    this.prefs = await call("prefs_set", { ...this.updates.fromSettings(body), user_name: body.querySelector(".name").value.trim(), paperpile_url: body.querySelector(".paperpile").value.trim(),
       autocorrect: body.querySelector(".autocorrect").checked, capitals: body.querySelector(".capitals").checked, holdMenu: body.querySelector(".hold-menu").checked, mdTyping: body.querySelector(".md-typing").checked, figrefs: body.querySelector(".figrefs").checked, houseStyle: body.querySelector(".house").checked,
       fillLegends: body.querySelector(".fill-legends").checked, tidyLegends: body.querySelector(".tidy-legends").checked,
       exportAutoClose: body.querySelector(".export-close").checked, buttonTips: body.querySelector(".button-tips").checked, ...macHelp.fromSettings(body) });
     macHelp.applyToPage(this.prefs);
+    this.updates.settingsSaved(before, this.prefs);
     this.view.setProps({});
     this.refreshUI();
   }
@@ -7275,7 +7285,7 @@ export class App {
       if (!this.el.statusText) {
         this.el.statusText = document.createElement("span");
         this.el.statusText.className = "status-parts";
-        this.el.status.replaceChildren(this.el.statusText, this.zoomBar());
+        this.el.status.replaceChildren(...[this.el.statusText, this.updates && this.updates.chip, this.zoomBar()].filter(Boolean));
       }
       this.el.statusText.innerHTML = html;
       this.lastStatus = html;
@@ -7679,7 +7689,9 @@ export class App {
         { title: "Submission Package…", action: "submissionPackage" }, { title: "Submission Form…", action: "submissionForm" }, "-",
         { title: "Compare Journals…", action: "compareJournals" }, { title: "Main Text or Supplement…", action: "moveItems" }, { title: "Figure Sizes…", action: "figureFit" }] },
       { title: "Window", window: true, items: [] },
-      { title: "Help", help: true, items: [{ title: "Sample Document", action: "sampleDocument" }, { title: "Citation Sources…", action: "citationSources" }, "-", { title: "Cite prose…", action: "citeProse" }, { title: "Report a Problem…", action: "reportProblem" }] },
+      { title: "Help", help: true, items: [{ title: "Sample Document", action: "sampleDocument" }, { title: "Citation Sources…", action: "citationSources" }, "-", { title: "Cite prose…", action: "citeProse" }, { title: "Report a Problem…", action: "reportProblem" },
+        // (on a Mac it's in the prose menu, after About: prose/app/macmenu.py)
+        ...(IS_MAC ? [] : ["-", { title: "Check for Updates…", action: "checkForUpdates" }])] },
     ];
   }
 

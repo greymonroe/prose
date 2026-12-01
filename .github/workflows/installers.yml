@@ -5,7 +5,10 @@
 # real release is needed; or, with `-f release=github` once the repository is public and has a
 # release, from GitHub itself, with the README's own lines. Then it checks what was installed and
 # opens the installed app in its real window (hidden), with the editor in it. Windows is also
-# installed for an account whose folder has a space in its name.
+# installed for an account whose folder has a space in its name. Then the installed copy updates
+# itself, goes back a version and takes a test version, through the new versions' own installers
+# (tools/update_e2e.py, from a stand-in GitHub; not with `-f release=github`, where the installed
+# copy is whatever GitHub's newest full release is).
 #
 # It runs on Linux, Windows and macOS for a push to main that changes the installers or what they
 # install, and when started by hand: the Actions tab's "Run workflow", or
@@ -29,7 +32,8 @@ on:
     branches: [main]
     paths: [install.sh, install.ps1, install-mac.command, install-windows.bat, install-linux.sh,
             environment.yml, pyproject.toml, "packaging/**", "prose/_labapp/**", prose/app/window.py,
-            tools/release.py, tools/fake_github.py, .github/workflows/installers.yml]
+            prose/updates.py, prose/__main__.py, editor/src/updates.js, editor/src/updatestatus.js,
+            tools/release.py, tools/fake_github.py, tools/update_e2e.py, .github/workflows/installers.yml]
 
 # (a newer run of the same branch stops the one still going: its minutes would be wasted)
 concurrency:
@@ -78,6 +82,11 @@ jobs:
             timeout 300 xvfb-run -a -s "-screen 0 1920x1200x24" "$PY" -P -m prose 2>&1 | tee smoke.txt
           grep -q 'this build of the editor has no self-test in it' smoke.txt
           grep -qx 'ERRORS \[\]' smoke.txt
+      - name: The installed copy updates itself, goes back and takes a test version
+        if: inputs.release != 'github'
+        timeout-minutes: 20
+        run: |
+          "$PY" tools/update_e2e.py --python "$PY"
 
   windows:
     strategy:
@@ -169,6 +178,16 @@ jobs:
           }
           $word = (Get-ItemProperty 'HKCU:\Software\Classes\.docx\OpenWithProgids' -ErrorAction SilentlyContinue).'prose.WordFile'
           if ($null -eq $word) { throw "Word files don't have prose under Open with" }
+      - name: The installed copy updates itself, goes back and takes a test version
+        if: inputs.release != 'github'
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\prose.lnk'
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
+          $py = Join-Path (Split-Path $target) 'python.exe'
+          & $py tools/update_e2e.py --python $py
+          if ($LASTEXITCODE -ne 0) { throw "updating didn't work" }
 
   mac:
     if: inputs.mac || github.event_name == 'push'
@@ -235,3 +254,9 @@ jobs:
               assert app is not None and os.path.realpath(str(app.path())) == want, (ext, app)
               print('A', ext, 'opens in', app.path())
           "
+      - name: The installed copy updates itself, goes back and takes a test version
+        if: inputs.release != 'github'
+        timeout-minutes: 20
+        run: |
+          py="$PY"   # the environment's Python, from the app's launcher.txt (the check above)
+          "$py" tools/update_e2e.py --python "$py"

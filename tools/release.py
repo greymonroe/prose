@@ -19,9 +19,9 @@ The key needs the `cryptography` package in the environment this runs in.
 A release is the repository at its tag as a ZIP, uploaded twice: as prose-<version>.zip and as
 prose.zip, the fixed name the download button and the installers fetch from the newest release.
 Beside them, release.json says the version, the ZIP's SHA-256 and size and what changed, signed
-with the release key (the keys prose trusts are listed in prose/data/updates.json). prose doesn't
-update itself yet; the signed releases are what its updater will check when it does. Each release
-also sets the version in prose/__init__.py and the version and date in CITATION.cff and its copy,
+with the release key (the keys prose trusts are listed in prose/data/updates.json): prose's
+updater (prose/updates.py) checks it before installing anything. Each release also sets the
+version in prose/__init__.py and the version and date in CITATION.cff and its copy,
 prose/data/CITATION.cff.
 
 For the tests and CI there are also `testkey` (a throwaway key in a file) and `local` (a release
@@ -37,18 +37,14 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from prose import __version__  # noqa: E402
-from prose._labapp import release, updates  # noqa: E402
+from prose import updates  # noqa: E402
+from prose._labapp import release  # noqa: E402
 from prose._labapp.release import backup_text, from_backup, manifest_for, next_version, zip_tree  # noqa: E402,F401
-from prose.constants import SETTINGS_DIR  # noqa: E402
 
-# prose has no updater of its own yet (mosaic's is mosaic/updates.py): what releasing needs of the
-# shared one is set here. The key is kept as "prose release key" (in the Keychain on a Mac), and
-# its backup starts "prose-release-key-1:"; should prose be renamed, keep these two names (pass
-# them to release.setup as key_service and backup_prefix, as mosaic does for FigAssemble's)
-updates.configure(app="prose", env="PROSE", version=__version__, settings_dir=SETTINGS_DIR,
-                  data=os.path.join(ROOT, "prose", "data", "updates.json"), package_dir=os.path.join(ROOT, "prose"))
-release.setup("prose", ROOT, updates, self_updates=False)
+# The key is kept as "prose release key" (in the Keychain on a Mac), and its backup starts
+# "prose-release-key-1:"; should prose be renamed, keep these two names (pass them to
+# release.setup as key_service and backup_prefix, as mosaic does for FigAssemble's)
+release.setup("prose", ROOT, updates)
 
 if __name__ == "__main__":
     sys.exit(release.main())

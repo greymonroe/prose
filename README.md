@@ -136,8 +136,13 @@ irm https://raw.githubusercontent.com/matthewwdavis/prose/main/install.ps1 | iex
 
 </details>
 
-**Updates:** run the one line again, or download the newest release and run its installer; your
-settings and documents are kept.
+**Updates:** from version 0.2.0, prose updates itself. It looks for a new version shortly after it
+opens and every 6 hours, downloads it in the background, checks that it's signed with prose's
+release key, and installs it when you quit (or click **Restart Now**). **Settings ▸ Updates**
+chooses: install when prose quits, ask first, or don't look. Your settings and documents are kept,
+and unsaved changes come back as recovery copies. If you have **0.1.0**, run the one line once
+more (or download the newest release and run its installer): 0.1.0 can't update itself, and every
+version after it does.
 
 ## Get started
 

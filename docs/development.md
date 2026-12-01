@@ -33,6 +33,35 @@ environment.yml` makes it on macOS, Windows or Linux (the file says what Linux n
   after timing it against LaTeX: an edit reaches the pages in about a quarter of a second, a
   150-page thesis in about a third.
 
+## Updates and releases
+
+An installed prose updates itself ([`prose/updates.py`](../prose/updates.py), with the shared
+updater in `prose/_labapp/updates.py`): it lists the repository's GitHub releases (no sign-in: the
+repository is public), takes the newest on its channel (`update_channel` "test" includes
+pre-releases), downloads its `release.json` and checks its Ed25519 signature against the keys in
+[`prose/data/updates.json`](../prose/data/updates.json), downloads the ZIP and checks its size and
+SHA-256 against the signed description, unpacks it into the settings folder's `updates/`, and when
+prose quits (`run_app`'s `leaving()`: ⌘Q through the Mac's quit hook, the last window closing,
+Restart Now) starts that version's own installer in update mode (`PROSE_UPDATE=1`,
+`PROSE_PREFIX`, `PROSE_WAIT_PID`, `PROSE_RESULT`, `PROSE_LOCK`). The installer waits for prose to
+close, runs conda only if `environment.yml` changed, installs, and writes its result, which the
+next prose reads for What's new or the reason it failed. Going back never goes below
+`self_updating_since` in `updates.json`, the first version with the updater.
+
+- Only a copy made by an installer updates itself (`etc/prose/installer` in its environment); a
+  checkout or an editable install is "source" and says so. `PROSE_NO_UPDATES=1` stops the looking.
+- For testing: `PROSE_UPDATE_API` and `PROSE_UPDATE_WEB` point it at
+  [`tools/fake_github.py`](../tools/fake_github.py), `PROSE_UPDATE_TEST_KEY` adds a trusted key,
+  `PROSE_UPDATE_KIND=installed` treats a checkout as installed. `tests/test_updates.py` covers the
+  updater against the stand-in; [`tools/update_e2e.py`](../tools/update_e2e.py) has an installed copy
+  update itself through the real installers, go back and take a test version, and runs on macOS,
+  Windows and Linux in [`installers.yml`](../.github/workflows/installers.yml) (never run it against
+  an environment you use: it installs into it). The editor's side is `editor/src/updates.js`, with
+  self-test checks for each state.
+- Releases are made with [`tools/release.py`](../tools/release.py) (`publish`, `promote`, `list`):
+  it sets the version, tags it, uploads the ZIP and `release.json` signed with the release key, and
+  a `--test` release is a GitHub pre-release that only the test channel takes until it's promoted.
+
 ## The app running this folder's code
 
 The app in Applications can run this folder's code live, as mosaic's does.

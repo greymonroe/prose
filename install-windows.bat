@@ -180,6 +180,7 @@ if defined PROSE_RESULT (echo ok)>"%PROSE_RESULT%"
 if defined PROSE_LOCK del "%PROSE_LOCK%" >nul 2>nul
 echo.
 echo prose is installed. Start it from the Start menu or the desktop.
+if not defined PROSE_UPDATE echo From now on it updates itself (Settings, Updates).
 if not "%PROSE_NO_OPEN%"=="" exit /b 0
 rem From the user's folder: started from this folder, Python would run the copy of prose in it
 cd /d "%USERPROFILE%"

@@ -17,6 +17,7 @@ dependencies:
   - pypdfium2=5.13       # reading and drawing PDFs (figures, annotated PDFs)
   - pikepdf=10.16        # the PDF's accessibility tags
   - pillow=13.0          # pictures
+  - cryptography=50.0    # checks that an update was signed with the release key (prose/updates.py)
   - nodejs=26            # only to build the editor (editor/build.mjs) and run its tests
   - pytest               # the tests
   - pip
