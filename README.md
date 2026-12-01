@@ -206,7 +206,8 @@ If prose helped you write your paper or thesis, please cite the version you used
 In prose, **Help ▸ Cite prose** copies the reference for the version you have, with BibTeX and RIS
 for a reference manager; GitHub's **Cite this repository** button (top right of this page) gives
 the same. The DOI, [10.5281/zenodo.24720189](https://doi.org/10.5281/zenodo.24720189), covers every version and always leads to
-the newest; version 0.1.0 on its own is [10.5281/zenodo.24720190](https://doi.org/10.5281/zenodo.24720190).
+the newest; version 0.2.0 on its own is [10.5281/zenodo.24725177](https://doi.org/10.5281/zenodo.24725177)
+(0.1.0: [10.5281/zenodo.24720190](https://doi.org/10.5281/zenodo.24720190)).
 
 ## License
 
