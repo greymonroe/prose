@@ -74,13 +74,15 @@ def online():
 
 @pytest.mark.skipif(not online(), reason="Europe PMC and the Ontology Lookup Service need the internet")
 def test_usage_in_papers_and_vocabularies():
+    # Each call asks Europe PMC or the Ontology Lookup Service over the internet: one busy or down
+    # (a timeout, as on Windows CI on 1 Dec 2026, from the second call) is not prose's doing
     try:
         u = literature.usage("significantly", ["increased", "elevated", "risen"], "expression")
-    except literature.ServiceError as exc:   # (the service busy or down: not prose's doing)
-        pytest.skip(f"Europe PMC didn't answer: {exc}")
+        ex = literature.examples("significantly elevated expression")
+        terms = literature.terms("chromothripsis")
+    except literature.ServiceError as exc:
+        pytest.skip(f"a literature service didn't answer: {exc}")
     counts = {c["word"]: c["count"] for c in u["counts"]}
     assert u["context"] == "significantly ___ expression" and counts["increased"] > counts["elevated"] > counts["risen"]
-    ex = literature.examples("significantly elevated expression")
     assert ex and "significantly elevated expression" in ex[0]["sentence"].lower() and ex[0]["url"].startswith("https://europepmc.org/")
-    terms = literature.terms("chromothripsis")
     assert any("Chromosome Shattering" in t["synonyms"] for t in terms)
