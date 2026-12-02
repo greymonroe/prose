@@ -21,6 +21,7 @@ import { sectionsOf } from "./structure.js";
 import { countParts } from "./wordcount.js";
 import { computeNumbers, labelStyle } from "./numbering.js";
 import { supplementOf, inSupplement, moveToSupplement, moveToMain } from "./supplement.js";
+import { withoutLeftOut } from "./leaveout.js";
 
 const N = schema.nodes;
 
@@ -159,7 +160,7 @@ export function writeStatementsNow(app, quiet = false) {
 // 2. The submission form
 
 export async function submissionForm(app) {
-  const doc = app.view.state.doc;
+  const doc = withoutLeftOut(app.view.state.doc).doc;   // (what's left out isn't submitted: leaveout.js)
   const j = app.journal();
   const counts = countParts(doc, app.meta, app.countRules(j.word_limits), app.countHow());
   const nums = computeNumbers(doc);
@@ -203,7 +204,7 @@ export async function compareJournalsDialog(app) {
     validate: (v) => (v && v.length < 2 ? "Choose at least two journals." : null) });
   if (!keys) return null;
   call("prefs_set", { compare_journals: keys.filter((k) => k !== current) }).then((p) => { app.prefs = p; }).catch(() => {});
-  const doc = app.view.state.doc;
+  const doc = withoutLeftOut(app.view.state.doc).doc;   // (what's left out doesn't count: leaveout.js)
   const fits = fitAll(keys.map((k) => app.info.journals[k]), doc, app.meta, {}, current, app.countHow());
   const n = (x) => Number(x).toLocaleString("en-US");
   const cell = (list) => (list.length ? `<ul>${list.map((t) => `<li>${t}</li>`).join("")}</ul>` : `<span class="note">—</span>`);

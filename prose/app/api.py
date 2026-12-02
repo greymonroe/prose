@@ -2575,6 +2575,14 @@ docfile.save(doc, out)
         with open(path, encoding="utf-8", newline="") as fh:
             return fh.read()
 
+    def selftest_pdf_text(self, path: str) -> str:
+        """A PDF of the self-test's own, as its text (Leave Out: what's left out isn't in it)."""
+        if not os.path.abspath(path).startswith(self.selftest_dir()) or not os.path.isfile(path):
+            return ""
+        from .. import pdf
+        got = pdf.text_bounded(path, {p: (0, 0, 100000, 100000) for p in range(1, pdf.page_count(path) + 1)})
+        return " ".join(got[p] for p in sorted(got))
+
     def selftest_export_hold(self, seconds: float) -> bool:
         """Exports wait this long before putting the finished file in place (0: not at all)."""
         self._selftest_hold = float(seconds or 0)

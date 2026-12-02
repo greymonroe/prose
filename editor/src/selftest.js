@@ -775,6 +775,32 @@ export async function scene(app, which) {
     app.scroller.scrollTop = 0;
     // (-view: the View tab, its Highlights beside Appearance)
     if (which === "highlights-view") { document.querySelector('.ribbon-tab[data-tab="view"]')?.click(); await new Promise((r) => setTimeout(r, 200)); }
+  } else if (which === "leaveout" || which === "leaveout-dark" || which === "leaveout-menu" || which === "leaveout-beside") {
+    // Format ▸ Leave Out (leaveout.js): a paragraph, words in one, a numbered list's item and a
+    // figure left out, light grey with a % in the margin; -menu: the right-click menu's Put Back In
+    await app.setTheme({ theme: which === "leaveout-dark" ? "dark" : "light", pageWhite: false, accent: "blue" });
+    await app.setView({ layout: which === "leaveout-beside" ? "beside" : "print", pagesHidden: false, comments: false, navigation: false });
+    const t = (x, marks) => schema.text(x, marks), LO = [schema.marks.leftout.create()];
+    const info = await call("selftest_figure", app.docId);
+    const fig = N.figure.create({ id: "fig-lo", asset: info.asset, width: info.width, height: info.height, cropTop: info.crop_top || 0, cropBottom: info.crop_bottom || 0, autocrop: true },
+      N.figcaption.create(null, t("Variant allele frequencies in each tree.")));
+    const item = (x, marks) => N.list_item.create(null, N.paragraph.create(null, t(x, marks)));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Shade responses in sunflower")),
+      N.heading.create({ level: 1 }, t("Results")),
+      N.paragraph.create(null, [t("Etiolated trees grow many more shoots than their neighbours"), t(", perhaps twice as many,", LO), t(" and the shoots branch at almost every node of the older wood.")]),
+      N.paragraph.create(null, t("An older draft of this paragraph, kept for now: the shoots were counted twice, in spring and in autumn, and the counts agreed.", LO)),
+      N.ordered_list.create(null, [item("Shoots counted in spring."), item("Shoots counted again in autumn.", LO), item("Leaves weighed fresh.")]),
+      fig.mark(LO),
+      N.paragraph.create(null, t("Roots spread wide in sandy soil, as in healthy trees."))]));
+    app.ribbon.select("home");
+    await new Promise((r) => setTimeout(r, 700));
+    app.scroller.scrollTop = 0;
+    if (which === "leaveout-menu") {
+      const span = v.dom.querySelectorAll(".leftout")[1];
+      const r = span.getBoundingClientRect();
+      span.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 6 }));
+      await new Promise((r) => setTimeout(r, 300));
+    }
   } else if (which === "comment-box" || which === "comment-box-wrap") {
     // A comment's reply box being typed in: two typos (does the Mac underline them there?) and the
     // grey rest of a word (boxcomplete.js); -wrap: the grey runs past the box's edge onto the next line
@@ -5303,6 +5329,104 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { emptyBefore, three, across, all, emptyAfter };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, total, now: status() });
+  });
+
+  await check("Format ▸ Leave Out (⌘/): the paragraph with the cursor in it goes light grey with a % in the margin, the word count drops by its words, a PDF export hasn't it, and ⌘/ again puts it back", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    app.setJournal("nature");
+    const p = (text) => N.paragraph.create(null, schema.text(text));
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [N.heading.create({ level: 1 }, schema.text("Introduction")),
+      p("Roots spread wide in sandy soil."), p("Quokkas nibble the seedlings at dusk."), p("Leaves fall early in the orchard.")]));
+    const before = v.state.doc;
+    let at = null;
+    v.state.doc.descendants((n, pos) => { if (at === null && n.isText && n.text.startsWith("Quokkas")) at = pos + 3; return at === null; });
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
+    app.updateStatus();
+    await wait(1100);   // (the status bar counts once the typing pauses: 700 ms)
+    // (the words: Word Count's, and the status bar's for the section)
+    const section = () => Number((/^Introduction: ([\d,]+) words/.exec(document.querySelector(".status-words").textContent) || [, "-1"])[1].replace(/,/g, ""));
+    const main = () => app.countsNow(v.state.doc).total;
+    const r = {}, words = main(), shown = section();
+    const told = !!app.prefs.leaveOutTold;
+    const flashed = [];
+    const flash = app.flash;
+    app.flash = (msg, ...rest) => { flashed.push(msg); return flash.call(app, msg, ...rest); };
+    // ⌘/, as typed (a Mac's real key), or as Format ▸ Leave Out sends it
+    try {
+      v.focus();
+      if (!(IS_MAC && (await realKeys([["cmd", true], ["key", "/"], ["cmd", false]])))) app.run("leaveOut");
+      await wait(300);
+    } finally { app.flash = flash; }
+    const para = [...v.dom.querySelectorAll("p")].find((e) => e.textContent.includes("Quokkas"));
+    const span = para && para.querySelector(".leftout");
+    r.marked = !!span && span.textContent === "Quokkas nibble the seedlings at dusk.";
+    const grey = (el) => getComputedStyle(el).color;
+    const plain = [...v.dom.querySelectorAll("p")].find((e) => e.textContent.includes("Roots"));
+    r.grey = !!span && grey(span) !== grey(plain);
+    const pct = para && para.querySelector(".leftout-pct");
+    r.pct = !!pct && pct.textContent === "%" && pct.getBoundingClientRect().right <= span.getBoundingClientRect().left + 1 && getComputedStyle(pct).visibility !== "hidden";
+    r.told = told || flashed.some((m) => /^Left out: it stays in your document but won.t print or count/.test(m));
+    app.updateStatus();
+    await wait(1100);
+    r.count = main() === words - 6 && section() === shown - 6;
+    // A PDF of it: without it
+    const dir = await call("selftest_dir");
+    const pdf = `${dir}/leaveout.pdf`;
+    const exporting = app.exportAs("pdf", pdf);
+    for (let i = 0; i < 900; i++) { const pnl = document.querySelector("dialog.export-panel"); if (pnl && (pnl.classList.contains("done") || pnl.classList.contains("failed"))) { pnl.querySelector(".export-ok")?.click(); break; } await wait(50); }
+    await exporting;
+    const text = (await call("selftest_pdf_text", pdf)).replace(/\s+/g, " ");
+    r.pdf = /Roots spread wide/.test(text) && /Leaves fall early/.test(text) && !/Quokka|seedlings/.test(text);
+    r.kept = v.state.doc.textContent.includes("Quokkas nibble");   // (still in the document)
+    // ⌘/ again: back in, as it was
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
+    v.focus();
+    if (!(IS_MAC && (await realKeys([["cmd", true], ["key", "/"], ["cmd", false]])))) app.run("leaveOut");
+    await wait(300);
+    r.back = v.state.doc.eq(before) && !v.dom.querySelector(".leftout, .leftout-pct");
+    app.updateStatus();
+    await wait(1100);
+    r.countBack = main() === words && section() === shown;
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, words, shown, now: main(), status: document.querySelector(".status-words").textContent, text: text.slice(0, 300) });
+  });
+
+  await check("Copied and pasted within prose, what's left out stays left out: words in a paragraph, a whole paragraph and a numbered equation", async () => {
+    if (!/Mac/.test(navigator.platform || "")) return true;
+    app.dirty = false;
+    await app.newDocument(true);
+    const LO = [schema.marks.leftout.create()];
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [
+      N.paragraph.create(null, [schema.text("Roots spread wide"), schema.text(" in sandy soil", LO), schema.text(".")]),
+      N.paragraph.create(null, schema.text("A draft sentence kept for now.", LO)),
+      N.math_display.create({ id: "eq-lo", tex: "h = a + b" }).mark(LO),
+      N.paragraph.create(null, schema.text("Leaves fall early."))]));
+    const from = first + 1, to = v.state.doc.content.size - 1;
+    const copied = v.state.doc.slice(from, to);
+    await call("selftest_clipboard", "save");
+    const r = {};
+    try {
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, from, to)));
+      v.focus();
+      await call("selftest_edit", "copy");
+      await wait(700);
+      v.dispatch(v.state.tr.insert(v.state.doc.content.size, N.paragraph.create()));
+      const at = v.state.doc.content.size - 1;
+      v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, at)));
+      v.focus();
+      await call("selftest_edit", "paste");
+      await wait(500);
+      const pasted = v.state.doc.slice(at, v.state.doc.content.size);
+      const outs = (frag) => { const o = []; frag.descendants((n) => { if (n.marks.some((m) => m.type.name === "leftout")) o.push(n.isText ? n.text : n.type.name); return true; }); return o.join("|"); };
+      r.same = outs(pasted.content) === outs(copied.content) || `${outs(pasted.content)} ≠ ${outs(copied.content)}`;
+    } finally {
+      await call("selftest_clipboard", "restore");
+    }
+    app.dirty = false;
+    return Object.values(r).every((x) => x === true) || JSON.stringify(r);
   });
 
   await check("Under a heading named \"Main text\" the status bar gives one main-text count, the same as Word Count's Main text row (with its characters); bioRxiv doesn't say how it counts its main text, so Methods stay out of it until Word Count's switch puts them in (kept with the document), and then the heading's own words follow", async () => {

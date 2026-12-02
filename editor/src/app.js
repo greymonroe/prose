@@ -3901,7 +3901,7 @@ export class App {
     let st;
     try { st = await call("google_status"); } catch { st = {}; }
     if (!st.signed_in) return this.googleSetup();
-    const doc = this.view.state.doc;
+    const doc = withoutLeftOut(this.view.state.doc).doc;   // (what's left out isn't sent: leaveout.js)
     const supp = supplementOf(doc);
     const pandoc = docToPandoc(this.withSupplementList(doc), this.meta, this.pandocOpts(doc, { commentThread: (id) => this.comments.threadFor(id), detachedComments: this.comments.detachedAt(doc), part: supp ? "main" : null,
       coauthorDetails: this.settings.coauthorDetails === true }));   // (the author details for co-authors, as Export as Word last chose)
@@ -4047,7 +4047,7 @@ export class App {
   // The manuscript's copies, sent while its window is open, so its response numbers from them
   pushManuscriptSnapshot(now = false) {
     if (!this.settings.response || !this.settings.id) return null;
-    const doc = this.view.state.doc;
+    const doc = withoutLeftOut(this.view.state.doc).doc;   // (as submitted: what's left out isn't there, leaveout.js)
     const supp = supplementOf(doc);
     const cleanDoc = cleanCopy(doc);
     const markedDoc = withoutComments(doc);
@@ -4477,9 +4477,10 @@ export class App {
   // journal's names for supplementary items
   pandocOpts(doc, extra = {}) {
     const numbers = numberTable(computeNumbers(doc));
-    // (a heading's page on prose's own pages, for a page reference in Word)
-    if (doc === this.view.state.doc) {
-      doc.descendants((n, pos) => {
+    // (a heading's page on prose's own pages, for a page reference in Word; a copy without what's left
+    // out, leaveout.js, has the document's)
+    if (sourceOf(doc) === this.view.state.doc) {
+      this.view.state.doc.descendants((n, pos) => {
         if (n.type === N.heading && n.attrs.id && numbers[n.attrs.id] !== undefined) numbers[n.attrs.id] += `|${pageAt(this.view.state, pos) ?? ""}`;
         return n.type !== N.paragraph;
       });
@@ -4498,7 +4499,8 @@ export class App {
     // (legendTitles: each legend's title marked, for the filter to print in the journal's way: legends.js)
     // (the author block made from Document Info: in the template's punctuation; left out where the journal prints the authors itself)
     const authorBlock = { authorStyle: blockStyle(this.journal()), authorBlockOut: !authorsInText(this.journal()) };
-    return { plainAbstract: plain, sections: sectionMarks, kinds: sectionKinds, numbers, supp: labelStyle.supp, cites, abbrevAt: expansionMap(doc, abbrev), abbrevList: abbreviationList(doc, defs), typedAuthorsOut, legendTitles: true, ...authorBlock,
+    // (leaveOut: what's left out isn't on the pages or in an export: leaveout.js)
+    return { plainAbstract: plain, sections: sectionMarks, kinds: sectionKinds, numbers, supp: labelStyle.supp, cites, abbrevAt: expansionMap(doc, abbrev), abbrevList: abbreviationList(doc, defs), typedAuthorsOut, legendTitles: true, leaveOut: true, ...authorBlock,
       ...(this.settings.role === "supplement" ? { part: "supplement" } : {}), ...(letter ? { meta: letter } : {}), ...extra };
   }
 
@@ -4713,20 +4715,21 @@ export class App {
   async linkedSupplementPandoc(docx = false, submission = false) {
     const got = await this.readLinkedSupplement(true);
     if (!got) { this.flash("The supplement's own file wasn't found beside this document: exported without it", 8000); return null; }
-    const mainDoc = this.view.state.doc;
+    // (neither file's left-out text: leaveout.js)
+    const mainDoc = withoutLeftOut(this.view.state.doc).doc, suppDoc = withoutLeftOut(got.doc).doc;
     const saved = numberingStyle.linked;
     numberingStyle.linked = this.mainIndex(mainDoc);
     try {
-      const nums = computeNumbers(got.doc);
+      const nums = computeNumbers(suppDoc);
       const spec = this.journal().supplement || {};
-      const doc = submission ? withoutExtended(got.doc, nums) : got.doc;
+      const doc = submission ? withoutExtended(suppDoc, nums) : suppDoc;
       const exp = supplementForExport(doc, nums, spec, { submission, range: this.figureRange() });
-      this.linkedDataFiles = dataFiles(got.doc, nums, spec);
+      this.linkedDataFiles = dataFiles(suppDoc, nums, spec);
       this.linkedReferences = got.references;
       const mainCites = citeLists(mainDoc).main;
-      const own = citeLists(got.doc).supp;
+      const own = citeLists(suppDoc).supp;
       this.linkedSupplementCites = own.filter((k) => !mainCites.includes(k));
-      const opts = { ...this.pandocOpts(got.doc), part: "supplement", cites: { main: mainCites, supp: own.filter((k) => !mainCites.includes(k)) } };
+      const opts = { ...this.pandocOpts(suppDoc), part: "supplement", cites: { main: mainCites, supp: own.filter((k) => !mainCites.includes(k)) } };
       if (docx) opts.commentText = () => "";
       return docToPandoc(exp.doc, this.meta, opts);
     } finally { numberingStyle.linked = saved; }
@@ -7036,7 +7039,8 @@ export class App {
   }
 
   async exportAs(kind, path = null, opts = {}) {
-    const doc = this.view.state.doc;
+    // (what's left out isn't exported, nor numbered, cited or counted there: leaveout.js)
+    const doc = withoutLeftOut(this.view.state.doc).doc;
     // (a Word copy: the author details for co-authors, if asked for)
     let coauthorDetails = false;
     if (kind === "docx" && this.settings.role !== "supplement") {

@@ -184,7 +184,7 @@ takes it away. Settings ▸ Buttons turns the callouts off (the buttons' plain t
 
 | Tab | What's on it |
 |---|---|
-| Home | Bold, italic, underline, superscript, subscript; bullets and numbering; the styles gallery (Normal, Title, Heading 1–3, Quote), each shown as your journal or layout prints it: its font, size, bold or italic, heading colour and numbering, changing when you switch journal |
+| Home | Bold, italic, underline, superscript, subscript; bullets and numbering; alignment and Leave Out; the styles gallery (Normal, Title, Heading 1–3, Quote), each shown as your journal or layout prints it: its font, size, bold or italic, heading colour and numbering, changing when you switch journal |
 | Insert | Picture, Table, Equation, Numbered Equation, Footnote, Link, Abstract, Page Break, Landscape Pages, Chapter from Paper (in a dissertation), Table from File, Value from File, Supplementary Information, Data File |
 | Layout | The journal (any of the 16 in mosaic, the in-house bioRxiv template, or General), **Submission Version** (line numbers and double spacing), Justify Text, Hyphenate, Document Info (short title, authors, affiliations, keywords, running head), Theme (General documents) |
 | References | Insert Citation, citation Sources, Export References, Edit Citation and Go to Reference (for the selected citation), Add by DOI, Check References, Cross-reference, Abbreviations (the pane), List of Abbreviations |
@@ -1174,7 +1174,8 @@ Track Changes on doesn't flip tabs.
 - **The right-click menu:** spelling suggestions (the Mac's own) and Learn Spelling; Cut, Copy and
   Paste; New Comment and Link. It also has what fits the spot clicked: a figure's crop, a table's
   rows and columns and notes, a linked table's or number's file, a link, a citation, or whether a
-  heading is numbered.
+  heading is numbered. Leave Out (or Put Back In) is there too, for the paragraph, figure or
+  selection clicked.
 - **Pasting from Word and Google Docs** keeps headings, lists, tables, footnotes, super- and
   subscripts, and links. Pictures become figures, with a "Figure 1." line below as the caption.
   Paperpile citations become citations. A PDF or picture on its own (copied from mosaic,
@@ -1220,6 +1221,24 @@ Track Changes on doesn't flip tabs.
   font colour, the style (Normal, Heading 1–3), Link, New Comment and Remove Formatting. It starts
   faint, comes up as the mouse nears it, and goes when you type or move away. Selecting with the
   keys doesn't bring it up. View ▸ Mini Toolbar turns it off.
+- **Leave Out** (Format ▸ Leave Out, ⌘/; Home ▸ Paragraph; or right-click): keeps text in the
+  document without printing or counting it, such as a draft paragraph you aren't ready to cut, or a
+  figure you may bring back.
+  - With the cursor in a paragraph, ⌘/ leaves out the whole paragraph; with text selected, exactly
+    what's selected. A figure, table, equation or data file is left out whole: select it, or put the
+    cursor in its legend or caption. In an empty paragraph, what you type next is left out.
+  - What's left out shows light grey with a % in the margin. ⌘/ again with the cursor in it, or
+    Format ▸ Put Back In, puts it back. The first time, the status bar says what it does.
+  - It's saved in the document, and Find and spelling still see it. It's not on the typeset pages,
+    in print, or in any export: PDF, Word, LaTeX, the Submission Package and the Submission Form's
+    copies.
+  - Word, character and section counts skip it, and Check for Submission ignores it. A figure,
+    table or equation in it has no number, and the ones after it renumber. A cross-reference to a
+    left-out figure shows ?? (as one to a deleted figure does) until it's put back. A reference
+    cited only in left-out text isn't in the reference list.
+  - With Track Changes on, words you leave out are tracked as other formatting is: shown deleted
+    and inserted again, for a co-author to accept or reject. A whole figure, table or equation is
+    left out directly (Undo puts it back).
 - **Alignment** (Home ▸ Paragraph, ⌘L ⌘E ⌘R ⌘J): a paragraph left, centred, right or justified
   (in a figure legend ⌘L puts in the next panel label instead: see Panel labels in legends).
   Text is justified throughout unless Layout ▸ Justify Text is off (then left-aligned). The pages,
@@ -1826,6 +1845,7 @@ Updates says where things stand and when it last looked.
 | ⇧F3 | Change case |
 | ⇧⌘C / ⇧⌘V | Copy / paste formatting |
 | ⌘L ⌘E ⌘R ⌘J | Align left, centre, align right, justify |
+| ⌘/ | Leave Out the paragraph, the selection or the figure; again, Put Back In |
 | ⌘L in a figure legend | The next panel label (**a**, **b**…; in the journal's way) |
 | ⌥⌘L in a figure legend | The next sub-panel label (**a**(i), **a**(ii)…) |
 | ⇧F7 | Thesaurus |

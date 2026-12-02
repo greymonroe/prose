@@ -2296,7 +2296,68 @@ local longwords = (function()
   return ok and type(f) == "table" and f[1] and f[1].Pandoc or nil
 end)()
 
+-- Left out (Format ▸ Leave Out: Span.leftout, Div.leftout, as the .pwf keeps it): kept in the
+-- document, never printed. The editor leaves it out before anything is exported (editor/src/
+-- leaveout.js); this drops any that reaches here, with the space it leaves, and a paragraph, list
+-- item or list it leaves empty, before anything is numbered or cited.
+local EMPTIED = "prose-leftout-emptied"
+local function is_left_out(el) return (el.t == "Span" or el.t == "Div") and el.classes:includes("leftout") end
+local function starts_with_punct(el) return el and el.t == "Str" and el.text:match("^[%.,;:!%?%)%]]") ~= nil end
+local function drop_left_out(doc)
+  local found = false
+  doc:walk({ Span = function(s) if is_left_out(s) then found = true end end,
+             Div = function(d) if is_left_out(d) then found = true end end })
+  if not found then return doc end
+  local function spaced(el) return el and (el.t == "Space" or el.t == "SoftBreak") end
+  local function emptied(b)
+    return #b.content == 1 and b.content[1].t == "Span" and b.content[1].classes:includes(EMPTIED)
+  end
+  local function items(list)
+    local kept = {}
+    for _, item in ipairs(list.content) do
+      local only = #item == 1 and item[1]
+      local empty = #item == 0 or (only and only.t == "Div" and only.classes:includes("prose-item") and #only.content == 0)
+      if not empty then kept[#kept + 1] = item end
+    end
+    if #kept == 0 then return {} end
+    list.content = kept
+    return list
+  end
+  doc = doc:walk({
+    Inlines = function(inl)
+      local out, cut = pandoc.Inlines({}), false
+      for i, el in ipairs(inl) do
+        if is_left_out(el) then
+          cut = true
+          local prev, nxt = out[#out], inl[i + 1]
+          -- (one of the two spaces either side; none at the start or end, or before punctuation)
+          if spaced(prev) and (nxt == nil or spaced(nxt) or starts_with_punct(nxt)) then out:remove(#out) end
+        elseif not (spaced(el) and cut and (#out == 0 or spaced(out[#out]))) then
+          out:insert(el)
+        end
+      end
+      if not cut then return nil end
+      while spaced(out[#out]) do out:remove(#out) end
+      if #out == 0 then return pandoc.Inlines({ pandoc.Span({}, pandoc.Attr("", { EMPTIED })) }) end
+      return out
+    end,
+  })
+  doc = doc:walk({
+    Para = function(p) if emptied(p) then return {} end end,
+    Plain = function(p) if emptied(p) then return {} end end,
+    Header = function(h) if emptied(h) then return {} end end,
+    Div = function(d) if is_left_out(d) then return {} end end,
+  })
+  doc = doc:walk({
+    BulletList = items,
+    OrderedList = items,
+    Span = function(s) if s.classes:includes(EMPTIED) then return {} end end,
+  })
+  return doc
+end
+
 function Pandoc(doc)
+  doc = drop_left_out(doc)
   number_affiliations(doc.meta)
   doc.blocks = unwrap_chapters(doc.blocks)
   if meta_text(doc, "prose-linerefs") == "true" then doc = doc:walk({ Inlines = end_markers_back }) end
