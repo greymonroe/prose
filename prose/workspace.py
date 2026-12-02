@@ -13,7 +13,7 @@ import threading
 import time
 import uuid
 
-from .constants import CACHE_DIR
+from .constants import CACHE_DIR, MOSAIC_EXTS
 
 FIGURE_TYPES = {".pdf": "pdf", ".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg"}
 # Pictures made one of those as they come in (convert_figure): an SVG a vector PDF of its size (its
@@ -309,14 +309,22 @@ class Workspace:
         os.makedirs(self.previews, exist_ok=True)
         self._lock = _hold(self.dir)
         self.renderer = None
+        # mosaic documents drawn this session (mosaicdocs.py): each by its sha256, as drawn
+        self._drawn: dict[str, dict] = {}
+        self._drawing: set = set()
+        self._draw_retry: dict[str, float] = {}
+        self._draw_lock = threading.Lock()
 
     # 1. Figures
     def add_figure(self, path: str, page: int = 1) -> dict:
         """Copy a figure into the document (an SVG, TIFF, GIF, WebP, BMP or HEIC made a PDF or PNG on
-        the way: convert_figure); {"asset", "width", "height", "pages", "original"}."""
+        the way: convert_figure; a mosaic document drawn: add_mosaic); {"asset", "width", "height",
+        "pages", "original"}."""
         ext = os.path.splitext(path)[1].lower()
+        if ext in MOSAIC_EXTS:
+            return self.add_mosaic(path, page)
         if ext not in PICTURE_TYPES:
-            raise ValueError(f"prose places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP, BMP and HEIC pictures, not “{os.path.basename(path)}”"
+            raise ValueError(f"prose places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP, BMP and HEIC pictures and mosaic documents, not “{os.path.basename(path)}”"
                              + (" (an EPS file: save it as a PDF or SVG first)." if ext in (".eps", ".ps") else "."))
         name = asset_name(path)
         dst = os.path.join(self.assets, name)
@@ -330,6 +338,98 @@ class Workspace:
         crop = crop_rows(dst, page) or {"top": 0.0, "bottom": 0.0}
         return {"asset": name, "original": os.path.abspath(path), **info,
                 "crop_top": crop["top"], "crop_bottom": crop["bottom"]}
+
+    # A mosaic document (mosaicdocs.py): drawn by mosaic into a PDF among the assets, once for each
+    # version of it (by its sha256)
+    def drawn(self, path: str, progress=None, pdf: str | None = None) -> dict:
+        """A mosaic document drawn: {"asset" (the PDF of its pages), "sig", "pageIds", "autosave"}.
+        pdf: a PDF of it mosaic has just made (a journal's copy): taken as its drawing."""
+        from . import mosaicdocs
+        try:
+            sig = sha256_of(path)
+        except OSError:
+            raise ValueError(f"“{os.path.basename(path)}” isn't there any more") from None
+        with self._draw_lock:
+            hit = self._drawn.get(sig)
+        if hit and not hit.get("error") and os.path.isfile(os.path.join(self.assets, hit["asset"])):
+            return hit
+        if pdf:
+            got = {"pdf": pdf, "sig": sig, **mosaicdocs.read(path), "warnings": []}
+            name = asset_name(pdf)
+            if not os.path.exists(os.path.join(self.assets, name)):
+                shutil.copyfile(pdf, os.path.join(self.assets, name + ".tmp"))
+                os.replace(os.path.join(self.assets, name + ".tmp"), os.path.join(self.assets, name))
+        else:
+            got = mosaicdocs.render(path, os.path.join(self.dir, "mosaic"), progress)
+            name = asset_name(got["pdf"])
+            os.replace(got["pdf"], os.path.join(self.assets, name))
+        rec = {"asset": name, "sig": got["sig"], "pageIds": [p["id"] for p in got["pages"]], "autosave": got["autosave"],
+               "warnings": got["warnings"]}
+        with self._draw_lock:
+            self._drawn[got["sig"]] = rec
+        return rec
+
+    def add_mosaic(self, path: str, page: int = 1, progress=None, pdf: str | None = None) -> dict:
+        """A mosaic document placed: drawn (drawn()), then as add_figure, with "sourceSig" (the
+        document's sha256 when it was drawn: a figure follows its later saves), "pageIds" (its
+        pages' ids, in order), "pageId" (the page's) and "autosave" (whether its AutoSave is on)."""
+        rec = self.drawn(path, progress, pdf)
+        dst = os.path.join(self.assets, rec["asset"])
+        info = measure(dst, page)
+        crop = crop_rows(dst, page) or {"top": 0.0, "bottom": 0.0}
+        n = max(min(int(page or 1), info["pages"]), 1)
+        return {"asset": rec["asset"], "original": os.path.abspath(path), **info, "crop_top": crop["top"], "crop_bottom": crop["bottom"],
+                "sourceSig": rec["sig"], "pageIds": rec["pageIds"], "pageId": (rec["pageIds"] + [""] * n)[n - 1],
+                "autosave": rec["autosave"], "warnings": rec["warnings"]}
+
+    def _draw_later(self, path: str, sig: str) -> None:
+        """A mosaic document that has changed, drawn in the background (once for each version; a
+        file still being written tried again a moment later); the next look at the figures finds it."""
+        from . import mosaicdocs
+        with self._draw_lock:
+            if sig in self._drawing or sig in self._drawn or time.time() < self._draw_retry.get(path, 0.0):
+                return
+            self._drawing.add(sig)
+
+        def run():
+            try:
+                self.drawn(path)
+            except mosaicdocs.NotReady:
+                self._draw_retry[path] = time.time() + 1.5
+            except Exception as exc:   # noqa: BLE001 (no mosaic, or it couldn't draw it: the figure stays as it is)
+                with self._draw_lock:
+                    self._drawn[sig] = {"error": str(exc) or exc.__class__.__name__}
+            finally:
+                with self._draw_lock:
+                    self._drawing.discard(sig)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _mosaic_update(self, f: dict, path: str) -> dict | None:
+        """A figure from a mosaic document whose document has been saved since it was drawn: its update
+        once the new version is drawn (None till then, or when its page has gone)."""
+        from . import mosaicdocs
+        try:
+            sig = sha256_of(path)
+        except OSError:
+            return None
+        if sig == f.get("sourceSig"):
+            return None
+        with self._draw_lock:
+            rec = self._drawn.get(sig)
+        if rec is None:
+            self._draw_later(path, sig)
+            return None
+        if rec.get("error"):
+            return None
+        page = mosaicdocs.page_for(rec["pageIds"], f.get("pageId"), f.get("page"))
+        if page is None:
+            return None
+        dst = os.path.join(self.assets, rec["asset"])
+        info = measure(dst, page)
+        crop = crop_rows(dst, page) or {"top": 0.0, "bottom": 0.0}
+        return {"old": f.get("asset"), "page": int(f.get("page") or 1), "id": f.get("id"), "autocrop": bool(f.get("autocrop")),
+                "mosaic": os.path.basename(path), "asset": rec["asset"], "newPage": page, "pageId": rec["pageIds"][page - 1],
+                "sourceSig": rec["sig"], **info, "crop_top": crop["top"], "crop_bottom": crop["bottom"]}
 
     def add_picture_bytes(self, data: bytes, width: float | None = None, height: float | None = None,
                           size_pt: tuple[float, float] | None = None, crop: bool = False) -> dict:
@@ -461,6 +561,11 @@ class Workspace:
             if not orig or not asset or not os.path.isfile(orig):
                 continue
             ext = os.path.splitext(orig)[1].lower()
+            if ext in MOSAIC_EXTS:   # (a mosaic document: drawn again when it's saved)
+                up = self._mosaic_update(f, orig)
+                if up:
+                    updates.append(up)
+                continue
             if ext not in PICTURE_TYPES:
                 continue
             name = asset_name(orig)

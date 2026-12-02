@@ -114,9 +114,12 @@ def _run(mosaic: str, args: list[str], progress=None, timeout: float = 1800) -> 
 
 def source_of(original: str | None) -> str | None:
     """The mosaic document a figure file was exported from: beside it, with the same name (a journal
-    copy prose made: the document it was made from)."""
+    copy prose made: the document it was made from). A figure placed from a mosaic document itself
+    (mosaicdocs.py): that document."""
     if not original:
         return None
+    if os.path.splitext(original)[1].lower() in MOSAIC_EXT:
+        return original
     for rec in _load().values():
         if rec.get("pdf") == original and rec.get("source"):
             return rec["source"]

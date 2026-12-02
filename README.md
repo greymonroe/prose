@@ -60,7 +60,9 @@
 - **Citations from your library.** Search Zotero, Paperpile or a BibTeX file as you write; check
   references against Crossref and PubMed, and find preprints that have since been published.
 - **Figures placed exactly as they are.** PDFs from R or [mosaic](https://github.com/matthewwdavis/mosaic)
-  go in as they are, cropped to their drawing, with legends lettered the journal's way.
+  go in as they are, cropped to their drawing, with legends lettered the journal's way. Place a mosaic
+  document (.mff) itself and its figures follow it: when mosaic saves a changed R plot, the manuscript
+  shows it too.
 - **Ready to submit.** **Check for Submission** lists what the journal would send back (word
   limits, missing statements, figures never cited); then export the journal's own LaTeX template,
   a Word file laid out like its pages, a PDF, or a whole submission package. A UC Davis
@@ -155,7 +157,7 @@ back).
 2. **Write.** Styles, tables, equations, Track Changes and comments, all on the ribbon.
 3. **Cite.** **References ▸ Insert Citation** searches your Zotero or Paperpile library, or a
    BibTeX file.
-4. **Add figures.** Drag in the PDFs your R code or mosaic saved; legends follow the journal.
+4. **Add figures.** Drag in the PDFs your R code or mosaic saved, or the mosaic document itself; legends follow the journal.
 5. **Check and export.** **Review ▸ Submission ▸ Check**, then **File ▸ Export** the journal's
    LaTeX template, Word or PDF. Save your work with ⌘S as a `.pwf` file.
 

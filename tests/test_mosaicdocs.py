@@ -1,0 +1,299 @@
+"""mosaic documents placed as figures (prose/mosaicdocs.py): drawn by mosaic's command line into the
+document's own figures; each figure follows its .mff as it's saved again (drawn again once per
+change, never from a half-written file), its page followed by the page's id in the document; alt
+text and panel labels read from it. (Needs mosaic's command line: skipped without.)"""
+import json
+import os
+import subprocess
+import time
+import zipfile
+
+import pytest
+
+from prose import journalfigs, mosaicdocs
+
+MOSAIC = journalfigs.find_mosaic()
+pytestmark = pytest.mark.skipif(not MOSAIC, reason="mosaic's command line (with --journal) isn't installed")
+
+# A document from a spec: {"pages": [{"id", "letters", "height_mm", "alt"}], "autosave"}
+MAKE = r'''
+import json, sys
+from mosaic import docfile, model
+from mosaic.journals import MM
+out, spec = sys.argv[1], json.loads(sys.argv[2])
+doc = model.new_document("fig")
+doc["pages"] = []
+for i, pg in enumerate(spec["pages"]):
+    p = model.new_page(f"Figure {i + 1}", 180 * MM, pg.get("height_mm", 60) * MM)
+    p["id"] = pg["id"]
+    p["preset"] = {"journal": "Nature", "type": "Double column"}
+    p["alt"] = pg.get("alt", "")
+    items = [{"id": f"box{i}", "type": "shape", "name": "Panel", "geom": "rect", "frame": [12 * MM, 8 * MM, 150 * MM, (pg.get("height_mm", 60) - 16) * MM],
+              "rot": 0.0, "stroke": {"color": "#55606e", "width": 0.5}, "fill": {"color": pg.get("fill", "#dbe8d0"), "opacity": 1.0}}]
+    for k, ch in enumerate(pg.get("letters", "ab")):
+        lab = model.text_item(ch, 10 + 80 * k, 4, size=8.0, bold=True, font="Helvetica")
+        lab["panel_label"] = True
+        items.append(lab)
+    p["items"] = items
+    doc["pages"].append(p)
+if spec.get("autosave") is not None:
+    doc["meta"]["autosave"] = spec["autosave"]
+docfile.save(doc, out)
+'''
+
+
+@pytest.fixture()
+def env(tmp_path, monkeypatch):
+    """A workspace, prose's settings in tmp_path, and make(spec): main_figures.mff in a folder of its own."""
+    monkeypatch.setenv("PROSE_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setenv("MOSAIC_HOME", str(tmp_path / "mosaic-home"))
+    import importlib
+
+    import prose.constants
+    importlib.reload(prose.constants)
+    import prose.workspace
+    importlib.reload(prose.workspace)
+    monkeypatch.setattr(prose.constants, "SETTINGS_DIR", str(tmp_path / "settings"))
+    folder = tmp_path / "Figures"
+    folder.mkdir()
+    src = folder / "main_figures.mff"
+
+    def make(pages, autosave=None, path=src):
+        py = os.path.join(os.path.dirname(MOSAIC), "python")
+        subprocess.run([py, "-c", MAKE, str(path), json.dumps({"pages": pages, "autosave": autosave})], check=True, capture_output=True)
+        return path
+    ws = prose.workspace.Workspace()
+    yield ws, folder, src, make
+    ws.close()
+
+
+THREE = [{"id": "pg_one", "letters": "ab", "alt": "First figure."}, {"id": "pg_two", "letters": "abc", "height_mm": 80},
+         {"id": "pg_three", "letters": "a", "height_mm": 50}]
+
+
+def wait_updates(ws, figs, tries=200):
+    """check_links looked at again (as the editor does every few seconds) till it has updates."""
+    for _ in range(tries):
+        ups = ws.check_links(figs)
+        if ups:
+            return ups
+        time.sleep(0.05)
+    return []
+
+
+def as_placed(info, fid, page):
+    return {"id": fid, "asset": info["asset"], "original": info["original"], "page": page, "pageId": info["pageIds"][page - 1],
+            "sourceSig": info["sourceSig"], "autocrop": True}
+
+
+def test_read_its_pages_and_autosave(env, tmp_path):
+    ws, folder, src, make = env
+    make(THREE, autosave=True)
+    got = mosaicdocs.read(str(src))
+    assert [p["id"] for p in got["pages"]] == ["pg_one", "pg_two", "pg_three"] and got["autosave"] is True
+    make(THREE)
+    assert mosaicdocs.read(str(src))["autosave"] is False
+    # A document still being written: not read
+    half = tmp_path / "half.mff"
+    half.write_bytes(src.read_bytes()[: src.stat().st_size // 2])
+    with pytest.raises(mosaicdocs.NotReady):
+        mosaicdocs.read(str(half))
+    # A zip that isn't a mosaic document
+    other = tmp_path / "other.mff"
+    with zipfile.ZipFile(other, "w") as z:
+        z.writestr("x.txt", "x")
+    with pytest.raises(ValueError):
+        mosaicdocs.read(str(other))
+
+
+def test_placed_drawn_as_a_pdf_of_its_pages(env):
+    ws, folder, src, make = env
+    make(THREE)
+    own = src.read_bytes()
+    info = ws.add_figure(str(src), 2)
+    assert info["asset"].endswith(".pdf") and info["pages"] == 3 and info["original"] == str(src)
+    assert info["pageIds"] == ["pg_one", "pg_two", "pg_three"] and info["pageId"] == "pg_two"
+    assert info["sourceSig"] == journalfigs.signature(str(src)) and info["autosave"] is False
+    assert abs(info["height"] - 80) < 0.5 and info["crop_top"] > 0   # (page 2's own size and crop)
+    assert src.read_bytes() == own and sorted(os.listdir(folder)) == ["main_figures.mff"], "nothing written beside it"
+    # Drawn once for each version: page 1 of it again is not drawn again
+    calls = []
+    real = mosaicdocs.render
+    try:
+        mosaicdocs.render = lambda *a, **k: calls.append(a) or real(*a, **k)
+        again = ws.add_figure(str(src), 1)
+    finally:
+        mosaicdocs.render = real
+    assert calls == [] and again["asset"] == info["asset"] and again["pageId"] == "pg_one"
+
+
+def test_without_mosaic_a_clear_message(env, monkeypatch):
+    ws, folder, src, make = env
+    make(THREE)
+    monkeypatch.setattr(journalfigs, "find_mosaic", lambda: None)
+    with pytest.raises(ValueError, match="prose needs mosaic installed to place a mosaic document; place its exported PDF instead"):
+        ws.add_figure(str(src))
+
+
+def test_a_saved_change_is_drawn_once_and_followed(env, monkeypatch):
+    ws, folder, src, make = env
+    make(THREE)
+    a, b = ws.add_figure(str(src), 1), ws.add_figure(str(src), 2)
+    figs = [as_placed(a, "fig-a", 1), as_placed(b, "fig-b", 2)]
+    assert ws.check_links(figs) == []
+    drawn = []
+    real = mosaicdocs.render
+    monkeypatch.setattr(mosaicdocs, "render", lambda *x, **k: drawn.append(1) or real(*x, **k))
+    # mosaic saves it again (AutoSave after a plot changed): drawn once, in the background, then both follow
+    make([dict(THREE[0], height_mm=70), *THREE[1:]])
+    ups = wait_updates(ws, figs)
+    assert [(u["id"], u["newPage"], u["pageId"]) for u in ups] == [("fig-a", 1, "pg_one"), ("fig-b", 2, "pg_two")]
+    assert ups[0]["asset"] != a["asset"] and abs(ups[0]["height"] - 70) < 0.5 and ups[0]["sourceSig"] == journalfigs.signature(str(src))
+    for _ in range(5):
+        ws.check_links(figs)
+    assert drawn == [1], "drawn once for the change, not on each look"
+    # Once the figures have it: nothing more
+    figs = [dict(f, asset=u["asset"], sourceSig=u["sourceSig"]) for f, u in zip(figs, ups)]
+    assert ws.check_links(figs) == []
+
+
+def test_a_half_written_document_is_tried_again_never_shown(env, monkeypatch):
+    ws, folder, src, make = env
+    make(THREE)
+    a = ws.add_figure(str(src), 1)
+    figs = [as_placed(a, "fig-a", 1)]
+    whole = make([dict(THREE[0], height_mm=90), *THREE[1:]], path=folder / "next.mff").read_bytes()
+    src.write_bytes(whole[: len(whole) // 2])   # (being written: its zip not complete)
+    for _ in range(20):
+        assert ws.check_links(figs) == []
+        time.sleep(0.02)
+    src.write_bytes(whole)
+    ups = wait_updates(ws, figs)
+    assert len(ups) == 1 and abs(ups[0]["height"] - 90) < 0.5
+
+
+def test_pages_followed_by_id_when_they_move(env):
+    ws, folder, src, make = env
+    make(THREE)
+    infos = {p: ws.add_figure(str(src), p) for p in (1, 2, 3)}
+    figs = [as_placed(infos[p], f"fig-{p}", p) for p in (1, 2, 3)]
+    # A page added at the front and the last two swapped in mosaic: each figure keeps its own page
+    make([{"id": "pg_new", "letters": "a"}, THREE[0], THREE[2], THREE[1]])
+    ups = wait_updates(ws, figs)
+    assert [(u["id"], u["newPage"], u["pageId"]) for u in ups] == [("fig-1", 2, "pg_one"), ("fig-2", 4, "pg_two"), ("fig-3", 3, "pg_three")]
+    assert abs(ups[1]["height"] - 80) < 0.5
+    # A page taken out: its figure is left as it is
+    make([THREE[0], THREE[2]])
+    ups = wait_updates(ws, figs)
+    assert sorted(u["id"] for u in ups) == ["fig-1", "fig-3"]
+    # No id (a figure linked before ids were followed): its page number
+    assert mosaicdocs.page_for(["x", "y"], "", 2) == 2 and mosaicdocs.page_for(["x", ""], "gone", 2) == 2
+    assert mosaicdocs.page_for(["x", "y"], "gone", 1) is None and mosaicdocs.page_for(["x"], "", 3) is None
+
+
+def test_alt_text_and_panel_labels_from_the_document(env):
+    from prose import figalt, panels
+    ws, folder, src, make = env
+    make(THREE)
+    info = ws.add_figure(str(src), 2)
+    assert figalt.alt_texts(str(src)) == {1: "First figure."}
+    got = panels.figure_panels(str(src), os.path.join(ws.assets, info["asset"]), 2)
+    assert got["source"] == "mosaic" and [p["panel"] for p in got["panels"]] == ["a", "b", "c"]
+
+
+def test_an_exported_pdf_finds_its_document_beside_it(env):
+    ws, folder, src, make = env
+    make(THREE)
+    subprocess.run([MOSAIC, "export", str(src), "-f", "pdf"], check=True, capture_output=True)
+    pdf = str(folder / "main_figures.pdf")
+    assert journalfigs.source_of(pdf) == str(src)
+
+
+def _images(node, out):
+    if isinstance(node, dict):
+        if node.get("t") == "Image":
+            out.append(node)
+        for v in node.values():
+            _images(v, out)
+    elif isinstance(node, list):
+        for v in node:
+            _images(v, out)
+    return out
+
+
+def test_a_figure_from_a_mosaic_document_through_pdf_word_and_latex(env, tmp_path):
+    """The exports use the PDF prose drew of the document, as they use a placed PDF; the .mff's path,
+    its page id and signature stay out of what they write."""
+    from test_pipeline import render_json
+
+    from prose import exporting
+    from prose.render import Renderer
+    ws, folder, src, make = env
+    make(THREE)
+    info = ws.add_figure(str(src), 2)
+    data = render_json()
+    img = _images(data["pandoc"], [])[0]
+    kv = img["c"][0][2]
+    kv[:] = [p for p in kv if p[0] not in ("page", "width", "height", "crop-top", "crop-bottom")]
+    kv += [["page", "2"], ["width", f"{info['width']}mm"], ["height", f"{info['height']}mm"], ["crop-top", f"{info['crop_top']}mm"],
+           ["crop-bottom", f"{info['crop_bottom']}mm"], ["original", str(src)], ["page-id", "pg_two"], ["source-sig", info["sourceSig"]]]
+    img["c"][2][0] = f"assets/{info['asset']}"
+    ws.renderer = Renderer(ws)
+    settings = {"journal": "nature", "cites": True}
+    pdf = tmp_path / "out.pdf"
+    exporting.export_pdf(ws, data["pandoc"], settings, [], str(pdf))
+    assert pdf.read_bytes()[:5] == b"%PDF-"
+    docx = tmp_path / "out.docx"
+    exporting.export_docx(ws, data["pandoc"], settings, [], str(docx))
+    z = zipfile.ZipFile(docx)
+    xml = z.read("word/document.xml").decode()
+    assert any(n.startswith("word/media/") for n in z.namelist()), "the figure's picture is in the Word file"
+    assert "main_figures.mff" not in xml and "pg_two" not in xml and info["sourceSig"] not in xml
+    pkg = tmp_path / "latex.zip"
+    exporting.export_latex(ws, data["pandoc"], settings, [], str(pkg), build_pdf=False)
+    names = zipfile.ZipFile(pkg).namelist()
+    assert "manuscript/figures/fig1.pdf" in names
+    tex = zipfile.ZipFile(pkg).read("manuscript/manuscript.tex").decode()
+    assert "page=2" in tex and "main_figures.mff" not in tex
+
+
+def test_placing_through_prose_drawn_in_the_background_and_pasted_from_finder(env, monkeypatch):
+    """Insert ▸ Picture (add_figure) draws a mosaic document as a background job the editor waits for;
+    a .mff copied in Finder is handed to the editor to place as Insert ▸ Picture does; without mosaic,
+    the message."""
+    import sys
+
+    from prose.app import api as api_mod
+    from prose.app import macpaste
+    ws, folder, src, make = env
+    make(THREE)
+    api = api_mod.Api()
+    api.workspaces["d"] = ws
+    job = api.add_figure("d", str(src))
+    assert job["job"] and job["mosaic"] == "main_figures.mff"
+    for _ in range(600):
+        st = api.export_status(job["job"])
+        if st["done"]:
+            break
+        time.sleep(0.05)
+    assert st["result"]["pageIds"] == ["pg_one", "pg_two", "pg_three"] and st["result"]["original"] == str(src)
+    if sys.platform == "darwin":
+        monkeypatch.setattr(macpaste, "current", lambda: {"html": None, "files": [str(src)], "picture": None})
+        got = api.paste_data("d", True)
+        assert got["mosaic"] == [str(src)] and got["pictures"] == [] and "error" not in got
+    monkeypatch.setattr(journalfigs, "find_mosaic", lambda: None)
+    with pytest.raises(ValueError, match="prose needs mosaic installed"):
+        api.add_figure("d", str(src))
+
+
+def test_choose_page_learns_the_pages_id(env):
+    from prose.app import api as api_mod
+    ws, folder, src, make = env
+    make(THREE)
+    info = ws.add_figure(str(src), 1)
+    api = api_mod.Api()
+    api.workspaces["d"] = ws
+    assert api.mosaic_page_id("d", str(src), info["sourceSig"], 3) == "pg_three"
+    ws._drawn.clear()   # (a document opened again: read from the file, while it's the version drawn)
+    assert api.mosaic_page_id("d", str(src), info["sourceSig"], 2) == "pg_two"
+    assert api.mosaic_page_id("d", str(src), "another", 2) == "" and api.mosaic_page_id("d", str(src), info["sourceSig"], 9) == ""

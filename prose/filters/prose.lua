@@ -783,6 +783,8 @@ local function Figure(fig)
     i.attributes.page = nil
     i.attributes.original = nil
     i.attributes["journal-copy"] = nil
+    i.attributes["page-id"] = nil
+    i.attributes["source-sig"] = nil
     i.attributes["word-mark"] = nil
     i.attributes["prose-col"] = nil
     -- (its alt text: Word's picture description)

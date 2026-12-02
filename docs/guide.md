@@ -346,6 +346,22 @@ Track Changes on doesn't flip tabs.
   A PDF of several pages (all the main figures printed into one) opens a picture of each page:
   click one, or ⌘-click or Shift-click several to place each as a figure of its own, in order.
   Right-click a figure ▸ Choose Page… shows another page of its PDF.
+- **mosaic documents as figures.** Insert ▸ Picture, dragging, or pasting a file copied in Finder
+  also places a mosaic document (main_figures.mff) itself. prose has mosaic draw it (a few seconds
+  for several pages; the status bar shows how far it has got), then shows its pages to choose from,
+  as for a PDF of several pages. Each figure stays linked to the .mff:
+  - **It follows the file.** Each time the .mff is saved, by you or by mosaic's AutoSave after an
+    R plot in it changed, prose draws it again and the figure updates by itself, keeping its place
+    and crop ("Fig. 2 updated from main_figures.mff"; ⌘Z puts it back). A file still being saved is
+    read once it's complete. prose never writes to your .mff and doesn't read the R plots itself:
+    what mosaic saved is what's shown.
+  - **Pages that move.** Each figure follows its own page in mosaic, so adding, removing or
+    reordering pages there doesn't swap figures. A figure whose page was removed is left as it is.
+  - **AutoSave.** If the document's AutoSave is off in mosaic, prose says so once when you place it:
+    R plot changes then reach prose when you save the document in mosaic.
+  - **Alt text and panel letters** come from the document, as for a figure exported from it.
+  - **Without mosaic** (a co-author, say), the figures still show and export as they are; prose
+    asks for mosaic only to place a mosaic document or to draw one again.
 - **Cropping figures:**
   - **Automatic:** placing a figure cuts off the empty space above and below its drawing, and
     keeps its width. A sliver of white, 0.5 pt (0.18 mm, the margin your R figures keep), is left

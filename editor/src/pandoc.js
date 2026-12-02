@@ -499,6 +499,8 @@ function blockToPandoc(node, pos, ctx, tight = false) {
       if (a.autocrop) kv.push(["autocrop", "true"], ["crop-pad", "0.5pt"]);   // (its crop keeps 0.5 pt of room: figureNode)
       if (a.original) kv.push(["original", a.original]);
       if (a.journalCopy) kv.push(["journal-copy", a.journalCopy]);
+      if (a.pageId) kv.push(["page-id", a.pageId]);   // (placed from a mosaic document: mosaicdocs.py)
+      if (a.sourceSig) kv.push(["source-sig", a.sourceSig]);
       if (a.alt) kv.push(["alt", a.alt]);
       if (a.altAuto) kv.push(["alt-auto", a.altAuto]);
       if (a.pin) kv.push(["pin", "true"]);   // (Keep Here: printed where it's placed; else it fills the page: the filter)
@@ -894,6 +896,7 @@ function figureNode(image, captionInlines, id, ctx) {
     // again: Markdown's alt="…", a Word picture's description)
     alt: kvGet(kv, "alt") || (captionInlines.length && stringify(alt) !== stringify(captionInlines) ? stringify(alt).trim() : ""),
     altAuto: kvGet(kv, "alt-auto") || "", pin: kvGet(kv, "pin") === "true", panels: kvGet(kv, "panels") || "",
+    pageId: kvGet(kv, "page-id") || "", sourceSig: kvGet(kv, "source-sig") || "",
   }, caption);
 }
 

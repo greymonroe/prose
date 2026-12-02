@@ -1127,10 +1127,20 @@ class Api:
 
     # 4. Figures
     def add_figure(self, doc_id: str, path: str | None = None) -> dict | None:
-        path = path or self._dialog_open(("Pictures (*.pdf;*.svg;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.gif;*.webp;*.bmp;*.heic)",))
+        """A figure file placed (Insert ▸ Picture, a drop, Replace Picture): what Workspace.add_figure
+        gives. A mosaic document is drawn by mosaic in the background: {"job", "mosaic" (its name)},
+        whose result (export_status) is add_figure's (mosaicdocs.py)."""
+        path = path or self._dialog_open(("Pictures and mosaic documents (*.pdf;*.svg;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.gif;*.webp;*.bmp;*.heic;"
+                                          + ";".join(f"*{e}" for e in MOSAIC_EXTS) + ")",))
         if not path:
             return None
-        return self.workspace(doc_id).add_figure(path)
+        ws = self.workspace(doc_id)
+        from .. import mosaicdocs
+        if mosaicdocs.is_document(path):
+            if not journalfigs.find_mosaic():
+                raise ValueError(mosaicdocs.NEEDS_MOSAIC)
+            return {**self._background(lambda progress: ws.add_mosaic(path, 1, progress)), "mosaic": os.path.basename(path)}
+        return ws.add_figure(path)
 
     # Pasting (editor/src/paste.js; the Mac's clipboard in macpaste.py)
     def copied_for_word(self, html: str, text: str) -> bool:
@@ -1156,8 +1166,11 @@ class Api:
             return out
         ws = self.workspace(doc_id)
         errors = []
+        from .. import mosaicdocs
         for path in snap.get("files") or []:
-            if os.path.splitext(path)[1].lower() in macpaste.FIGURE_FILES:
+            if mosaicdocs.is_document(path):   # (placed by the editor, as Insert ▸ Picture places it: drawn, its pages chosen)
+                out.setdefault("mosaic", []).append(path)
+            elif os.path.splitext(path)[1].lower() in macpaste.FIGURE_FILES:
                 try:
                     out["pictures"].append(ws.add_figure(path))
                 except Exception as exc:  # noqa: BLE001 (said in the editor)
@@ -1170,7 +1183,7 @@ class Api:
                 out["pictures"].append(ws.add_picture_bytes(pic["data"], size_pt=pic.get("size_pt"), crop=True))
             except picture_files.PictureError as exc:
                 errors.append(f"The picture couldn't be pasted: {exc}")
-        if errors and not out["pictures"]:
+        if errors and not out["pictures"] and not out.get("mosaic"):
             out["error"] = errors[0]
         return out
 
@@ -1624,6 +1637,21 @@ class Api:
         if not platform.open_path(source):
             raise ValueError("The mosaic document couldn't be opened.")
         return True
+
+    def mosaic_page_id(self, doc_id: str, path: str, sig: str, page: int) -> str:
+        """The id of a page of a mosaic document as a figure shows it (drawn at sig): Choose Page… on a
+        figure from one, so it follows that page as the document changes ("" when unknown)."""
+        from .. import mosaicdocs
+        ws = self.workspaces.get(doc_id)
+        rec = ws._drawn.get(sig) if ws else None
+        ids = (rec or {}).get("pageIds")
+        if ids is None and path and os.path.isfile(path) and journalfigs.signature(path) == sig:
+            try:
+                ids = [p["id"] for p in mosaicdocs.read(path)["pages"]]
+            except (mosaicdocs.NotReady, ValueError):
+                ids = None
+        n = int(page or 1)
+        return ids[n - 1] if ids and 1 <= n <= len(ids) else ""
 
     def figure_sources(self, originals: list) -> list:
         """The mosaic document each figure file was exported from (beside it), or None."""
@@ -2451,6 +2479,45 @@ docfile.save(doc, sys.argv[1])
         subprocess.run([tools.env_python(mosaic), "-c", script, src], check=True, capture_output=True, env=env, timeout=120, **tools.HIDDEN)
         subprocess.run([mosaic, "export", src, "-f", "pdf"], check=True, capture_output=True, env=env, timeout=300, **tools.HIDDEN)
         return self.workspace(doc_id).add_figure(os.path.splitext(src)[0] + ".pdf")
+
+    def selftest_mosaic_document(self, pages: list, path: str | None = None, autosave: bool | None = None) -> dict:
+        """A mosaic document to place as figures itself (mosaicdocs.py), or one saved again over path: a
+        page for each of pages ({"id", "letters" (its panel labels, in Nature's look), "height_mm",
+        "alt"}), main_figures.mff in a folder of its own. {"path"}; {"skip": why} without mosaic."""
+        mosaic = journalfigs.find_mosaic()
+        if not mosaic:
+            return {"skip": "mosaic's command line (with --journal) isn't installed"}
+        if not path:
+            folder = os.path.join(self.selftest_dir(), f"mosaicdoc-{uuid.uuid4().hex[:6]}")
+            os.makedirs(folder)
+            path = os.path.join(folder, "main_figures" + MOSAIC_EXT)
+        script = r"""
+import json, sys
+from mosaic import docfile, model
+from mosaic.journals import MM
+out, spec = sys.argv[1], json.loads(sys.argv[2])
+doc = model.new_document("Self-test")
+doc["pages"] = []
+for i, pg in enumerate(spec["pages"]):
+    h = float(pg.get("height_mm") or 60)
+    p = model.new_page(f"Figure {i + 1}", 180 * MM, h * MM)
+    p["id"], p["alt"] = pg["id"], pg.get("alt") or ""
+    p["preset"] = {"journal": "Nature", "type": "Double column"}
+    items = [{"id": f"box{i}", "type": "shape", "name": "Panel", "geom": "rect", "frame": [12 * MM, 8 * MM, 150 * MM, (h - 16) * MM],
+              "rot": 0.0, "stroke": {"color": "#55606e", "width": 0.5}, "fill": {"color": ["#dbe8d0", "#d6e4f0", "#f0e0d0"][i % 3], "opacity": 1.0}}]
+    for k, ch in enumerate(pg.get("letters") or "ab"):
+        lab = model.text_item(ch, 10 + 80 * k, 4, size=8.0, bold=True, font="Helvetica")
+        lab["panel_label"] = True
+        items.append(lab)
+    p["items"] = items
+    doc["pages"].append(p)
+if spec.get("autosave") is not None:
+    doc["meta"]["autosave"] = spec["autosave"]
+docfile.save(doc, out)
+"""
+        subprocess.run([tools.env_python(mosaic), "-c", script, path, json.dumps({"pages": pages, "autosave": autosave})], check=True,
+                       capture_output=True, env=journalfigs._env(), timeout=120, **tools.HIDDEN)
+        return {"path": path}
 
     def selftest_orphan_recovery(self, doc_id: str) -> str:
         """A copy of this document's recovery folder as if a prose that crashed had left it."""

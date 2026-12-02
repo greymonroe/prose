@@ -7137,6 +7137,46 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, a, row: row && row.textContent });
   });
 
+  const mosaicFigs = () => { const out = []; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) out.push({ ...n.attrs, pos }); return true; }); return out; };
+  const nextDialog = async (tries = 300) => { let d = null; for (let i = 0; i < tries && !(d = dialogOpen()); i++) await wait(50); return d; };
+
+  await check("A mosaic document placed as figures: mosaic draws it, its pages chosen, its AutoSave being off said; saved again in mosaic, each figure follows its own page by itself (⌘Z puts it back)", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const made = await call("selftest_mosaic_document", [{ id: "pg_one", letters: "ab", alt: "Two panels from mosaic." }, { id: "pg_two", letters: "abc", height_mm: 80 }], null, false);
+    if (made.skip) return true;   // (no mosaic here: nothing to check)
+    const figs = mosaicFigs;
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    const placing = app.insertPicture(made.path);
+    const dlg = await nextDialog();
+    const picker = !!dlg && dlg.querySelectorAll(".pk-thumb").length === 2 && dlg.textContent.includes("main_figures.mff");
+    if (dlg) { dlg.querySelector(".pk-all")?.click(); dlg.querySelector(".dialog-buttons button.primary").click(); }
+    await wait(100);
+    const hint = await nextDialog(100);
+    const told = !!hint && hint.textContent.includes("mosaic’s AutoSave is off for this figure: R plot updates reach prose when you save it in mosaic.");
+    if (hint) hint.querySelector(".dialog-buttons button")?.click();
+    await placing;
+    let f = figs();
+    const placed = f.length === 2 && f.every((a) => pathEnds(a.original, "/main_figures.mff") && /\.pdf$/.test(a.asset) && a.sourceSig)
+      && f[0].pageId === "pg_one" && f[1].pageId === "pg_two" && f[1].page === 2 && Math.abs(f[1].height - 80) < 1;
+    await app.fillFigureAlts();
+    const alt = figs()[0].alt === "Two panels from mosaic.";
+    // Saved again in mosaic: page two moved to the front, page one made taller; each figure follows its own page
+    const before = figs().map((a) => a.asset);
+    await call("selftest_mosaic_document", [{ id: "pg_two", letters: "abc", height_mm: 80 }, { id: "pg_one", letters: "ab", height_mm: 95, alt: "Two panels from mosaic." }], made.path, false);
+    for (let i = 0; i < 150 && figs()[0].asset === before[0]; i++) { await app.checkFigures(true); await wait(100); }
+    f = figs();
+    const followed = f[0].asset !== before[0] && f[0].page === 2 && Math.abs(f[0].height - 95) < 1 && f[1].page === 1 && f[1].pageId === "pg_two";
+    const flashed = ((app.statusParts || {}).flash || {}).text || "";
+    app.run("undo");
+    await wait(30);
+    const undone = figs()[0].asset === before[0] && figs()[0].page === 1;
+    app.dirty = false;
+    const got = { picker, told, placed, alt, followed, flashed: flashed.includes("updated from main_figures.mff"), undone };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, flashed, f: figs().map(({ asset, page, pageId, height }) => ({ asset, page, pageId, height })) });
+  });
+
   await check("The ribbon: compact by default (names beside the icons, two rows), no tab taller than Home's two rows, Review fitting the window, Accept All behind Accept's arrow; View ▸ Compact Ribbon off gives the full ribbon, no tab taller than Home; hidden buttons stay hidden; the dropdowns show their choices", async () => {
     app.prefs.last_journal = "nature";
     app.dirty = false;
