@@ -31,7 +31,7 @@ import { pictureScale, columnLeft, textRoomPx } from "./beside.js";
 import { browserLean } from "./breakcaret.js";
 
 import { findJournal, documentJournal } from "./journalsearch.js";
-import { drawnFigure } from "./mosaicfigs.js";
+import { drawnFigure, replaceFigureFile } from "./mosaicfigs.js";
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -7215,6 +7215,44 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { listed, copied, back };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, row: row && row.textContent, f: f.map((a) => a.journalCopy) });
+  });
+
+  await check("Replace Figure File: three figures from pages of one PDF put onto a new four-page PDF at once, each on its own page, the page left over offered (unticked) as a new figure; one ⌘Z puts all three back", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const figs = () => { const out = []; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) out.push({ ...n.attrs, pos }); return true; }); return out; };
+    const pdf = await call("selftest_pdf_pages", 3, "replace_old.pdf");
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    const placing = app.insertPicture(pdf);
+    let dlg = await settleDialog();
+    if (dlg) { dlg.querySelector(".pk-all")?.click(); dlg.querySelector(".dialog-buttons button.primary").click(); }
+    await placing;
+    // (each legend filled from its figure first: it moves the figures after it)
+    for (let i = 0; i < 100 && v.state.doc.textContent.includes("Figure caption."); i++) await wait(50);
+    await wait(100);
+    const before = figs();
+    const placed = before.length === 3 && before.map((a) => a.page).join(",") === "1,2,3";
+    const pdf4 = await call("selftest_pdf_pages", 4, "replace_new.pdf");
+    const replacing = replaceFigureFile(app, before[1].pos, { path: pdf4 });
+    dlg = await settleDialog();
+    for (let i = 0; i < 100 && !dlg; i++) { await wait(50); dlg = dialogOpen(); }
+    const rows = dlg ? [...dlg.querySelectorAll(".rf-row")] : [];
+    const mapped = rows.length === 3 && rows.map((r) => r.querySelector(".rf-page").value).join(",") === "1,2,3" && rows.every((r) => r.querySelector("img.rf-now") && r.querySelector("img.rf-new"));
+    const scopes = !!dlg && dlg.querySelectorAll('input[name="rf-scope"]').length === 2 && dlg.querySelector('input[value="same"]').checked;
+    const box = dlg && dlg.querySelector(".rf-place");
+    const extra = !!box && !box.checked && dlg.querySelector(".rf-extra").textContent.includes("page 4");
+    if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
+    await replacing;
+    const after = figs();
+    const replaced = after.length === 3 && after.every((a, i) => pathEnds(a.original, "/replace_new.pdf") && a.page === i + 1 && a.asset !== before[i].asset && a.id === before[i].id && a.autocrop);
+    app.run("undo");
+    await wait(30);
+    const back = figs().length === 3 && figs().every((a, i) => a.asset === before[i].asset && pathEnds(a.original, "/replace_old.pdf"));
+    // Insert ▸ Replace Figure File… is in the menu
+    const menu = app.menuSpec().find((m) => m.title === "Insert").items.some((i) => i && i.title === "Replace Figure File…");
+    app.dirty = false;
+    const got = { placed, mapped, scopes, extra, replaced, back, menu };
+    return Object.values(got).every(Boolean) || JSON.stringify(got);
   });
 
   await check("The ribbon: compact by default (names beside the icons, two rows), no tab taller than Home's two rows, Review fitting the window, Accept All behind Accept's arrow; View ▸ Compact Ribbon off gives the full ribbon, no tab taller than Home; hidden buttons stay hidden; the dropdowns show their choices", async () => {

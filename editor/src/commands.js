@@ -209,7 +209,7 @@ function insertBlock(state, dispatch, node, selectInside = null, selectLength = 
 }
 
 // A figure with its legend, the legend's placeholder selected: typing writes the legend
-const FIGURE_PLACEHOLDER = "Figure caption.";
+export const FIGURE_PLACEHOLDER = "Figure caption.";
 const TABLE_PLACEHOLDER = "Table caption.";
 
 export function insertFigure(info) {

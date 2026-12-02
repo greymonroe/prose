@@ -86,7 +86,7 @@ import { OpenClock } from "./openclock.js";
 import { figrefsPlugin, undoFigref, contextFor, convert as convertFigrefs, plan as planFigrefs, formsOf, describe as describeFigrefs, supplementaryFigures, linkPass, absorbChanged, absorbRange, panelsText } from "./figrefs.js";
 import { flashPlugin, followRef, peelPanels, setPanels, centreDelta, FLASH_MS } from "./panelrefs.js";
 import { figureGuardPlugin, guardKey, ALLOW, lostReferences, repointChoices, repoint, tidyReferences, describeTidy, unlinkRefs } from "./lostrefs.js";
-import { drawnFigure, autosaveHint, updatedText } from "./mosaicfigs.js";
+import { drawnFigure, autosaveHint, updatedText, replaceFigureFile } from "./mosaicfigs.js";
 import { followRenamed } from "./supplement.js";
 import { typedAuthors, parseAuthors, authorParagraphs, abstractSection, abstractBox, abstractIntoBox, abstractIntoSection } from "./switching.js";
 import { parIndentPlugin } from "./parindent.js";
@@ -957,6 +957,7 @@ export class App {
       printPreview: () => this.printPreview.show(),
       toggleNumbering: () => this.toggleNumbering(), toggleFigrefs: () => this.toggleFigrefs(), toggleHouseStyle: () => this.toggleHouseStyle(), toggleOrdinals: () => this.toggleOrdinals(), keepPhrases: () => phrasesDialog(this),
       relabelFigures: () => this.relabelFigures(),
+      replaceFigureFile: () => replaceFigureFile(this, selectedFigure(this.view.state)),
       reportProblem: () => this.reportProblem(),
       checkForUpdates: () => this.updates.checkNow(),
       citeProse: () => citeProse(),
@@ -7936,7 +7937,7 @@ export class App {
         { title: "Zoom In", action: "zoomIn", keys: "⌘+" }, { title: "Zoom Out", action: "zoomOut", keys: "⌘−" }, { title: "Actual Size", action: "zoomReset", keys: "⌘0" },
         { title: "Page Width", action: "zoomPageWidth" }, { title: "Whole Page", action: "zoomWholePage" }, { title: "Zoom…", action: "zoomDialog" }] },
       { title: "Insert", items: [
-        { title: "Picture…", action: "insertPicture" }, { title: "Table", action: "insertTable" },
+        { title: "Picture…", action: "insertPicture" }, { title: "Replace Figure File…", action: "replaceFigureFile" }, { title: "Table", action: "insertTable" },
         { title: "Table from File…", action: "insertLinkedTable" }, { title: "Value from File…", action: "insertLinkedValue" },
         { title: "Chapter from Paper…", action: "insertPaperChapter" }, "-",
         { title: "Equation", action: "insertEquation" }, { title: "Numbered Equation", action: "insertEquationBlock" }, "-",

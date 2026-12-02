@@ -1126,6 +1126,15 @@ body.dropping::after { content: "Drop a Word or prose document to open it, or a 
 .page-picker .pk-thumb span { font: 12px var(--ui); color: var(--ink-2); }
 .page-picker .pk-thumb.chosen { border-color: var(--accent); background: var(--accent-soft); }
 .page-picker .pk-row { margin: 10px 0 0; }
+/* Replace Figure File (mosaicfigs.js): each figure as it is now, ← the page of the new file it takes */
+.replace-file .rf-file { margin: 0 0 8px; }
+.replace-file .rf-scope { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; }
+.replace-file .rf-rows { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; padding: 2px; }
+.replace-file .rf-row { display: grid; grid-template-columns: 96px minmax(70px, auto) 16px auto 96px; align-items: center; gap: 10px; }
+.replace-file .rf-row img, .replace-file .rf-none { width: 96px; height: 64px; object-fit: contain; background: var(--print); box-shadow: var(--sheet-shadow); }
+.replace-file .rf-none { display: flex; align-items: center; justify-content: center; background: var(--chrome); box-shadow: none; color: var(--ink-2); font: 12px var(--ui); }
+.replace-file .rf-arrow { color: var(--ink-2); text-align: center; }
+.replace-file .rf-extra { margin: 8px 0 0; }
 
 /* 35. The reference list under References (refs.js), and the References pane */
 .ref-list { margin: 6px 0 12px; padding: 10px 12px; border-left: 3px solid var(--line-color); background: var(--surface-2); font-size: .92em; line-height: 1.45; user-select: text; }

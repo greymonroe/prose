@@ -362,6 +362,20 @@ Track Changes on doesn't flip tabs.
   - **Alt text and panel letters** come from the document, as for a figure exported from it.
   - **Without mosaic** (a co-author, say), the figures still show and export as they are; prose
     asks for mosaic only to place a mosaic document or to draw one again.
+- **Replace Figure File.** Right-click a figure ▸ Replace File…, or Insert ▸ Replace Figure File…,
+  puts several figures onto a new file at once: a PDF of several pages or a mosaic document, as when
+  you've made all your figures again. Choose the file, then which figures:
+  - **Every figure from the same file as this one** (where it starts): each keeps its page number
+    (a mosaic document's page is followed even if it moved).
+  - **Every figure in the document, in order**: the first takes page 1, the second page 2, and so
+    on, for figures placed from files of their own. That's the main figures, or the supplementary
+    ones when the figure you clicked is in the Supplementary Information.
+  - **The list** shows each figure as it is now and the page it will take, both as pictures; each
+    row's menu picks another page, or "Leave as it is". Pages no figure takes can be placed as new
+    figures after the last one (unticked to start). When everything lines up, Replace does it at
+    once.
+  - Each figure takes its new page's own size and automatic crop, as if just placed; its legend,
+    its place and any alt text you wrote yourself stay. One ⌘Z puts every figure back.
 - **Cropping figures:**
   - **Automatic:** placing a figure cuts off the empty space above and below its drawing, and
     keeps its width. A sliver of white, 0.5 pt (0.18 mm, the margin your R figures keep), is left

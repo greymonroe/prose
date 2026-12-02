@@ -2419,7 +2419,7 @@ class Api:
             proc.kill()
         return pid
 
-    def selftest_pdf_pages(self, n: int = 3) -> str:
+    def selftest_pdf_pages(self, n: int = 3, name: str = "main_figures.pdf") -> str:
         """A PDF of n figures, one a page, as main figures printed together; each a different height."""
         import typst
         folder = self.selftest_dir()
@@ -2428,7 +2428,7 @@ class Api:
         with open(src, "w") as fh:
             fh.write("\n".join(f'#page(width: 180mm, height: {90 + 15 * i}mm, margin: 0pt)[#rect(width: 100%, height: 70%, fill: {fills[i % 4]})'
                                f'[#align(center + horizon)[#text(size: 28pt)[Figure {i + 1}]]]]' for i in range(n)))
-        pdf = os.path.join(folder, "main_figures.pdf")
+        pdf = os.path.join(folder, os.path.basename(name))
         with open(pdf, "wb") as fh:
             fh.write(typst.compile(src, format="pdf"))
         return pdf

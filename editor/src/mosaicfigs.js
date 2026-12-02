@@ -1,12 +1,16 @@
 // mosaic documents as figures (prose/mosaicdocs.py). A .mff placed (Insert ▸ Picture, a drop, a paste
 // from Finder) is drawn by mosaic's command line in the background, then its pages are chosen as for a
-// PDF of several pages; each figure follows the .mff as mosaic saves it (app.js checkFigures).
+// PDF of several pages; each figure follows the .mff as mosaic saves it (app.js checkFigures). Here too:
+// the Replace Figure File dialog (its mapping in replacemap.js).
 
-import { call } from "./rpc.js";
-import { message, esc } from "./dialogs.js";
+import { call, assetUrl } from "./rpc.js";
+import { openDialog, message, esc } from "./dialogs.js";
+import { schema } from "./schema.js";
 import { baseName } from "./paths.js";
 import { computeNumbers, xrefLabel } from "./numbering.js";
+import { replaceTargets, replaceMapping, extraPages, linedUp, replaceTr, figureList } from "./replacemap.js";
 
+const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -46,4 +50,100 @@ export function updatedText(doc, ups) {
   const files = [...new Set(ups.map((u) => u.mosaic))];
   const what = names.length <= 3 ? names.join(", ") : plural(names.length, "figure");
   return `${what} updated from ${files.join(", ")} (⌘Z puts ${names.length === 1 ? "it" : "them"} back)`;
+}
+
+// Replace Figure File… (right-click a figure ▸ Replace File…, Insert ▸ Replace Figure File…): a PDF or a
+// mosaic document chosen, then the figures and the page each takes. pos: the figure clicked (null: none).
+// opts.path: the file (Link; the self-test's); opts.targets: these figures only, no scope switch (Link)
+export async function replaceFigureFile(app, pos, opts = {}) {
+  // (the figure clicked found again by its id once the file is chosen and drawn: the document may have changed meanwhile)
+  const at = (doc, p) => (p != null && p >= 0 && p < doc.content.size ? doc.nodeAt(p) : null);
+  const was = at(app.view.state.doc, pos);
+  if (pos != null && (!was || was.type !== N.figure)) return null;
+  let info;
+  try { info = await call("add_figure", app.docId, opts.path || null); } catch (e) { return message("Couldn't read the file", e.message); }
+  info = await drawnFigure(app, info);
+  if (!info) return null;
+  const count = info.pages || 1;
+  const doc0 = app.view.state.doc;
+  if (was) pos = (figureList(doc0).find((f) => f.attrs.id === was.attrs.id) || {}).pos ?? null;
+  const chosen = at(doc0, pos);
+  if (was && (!chosen || chosen.type !== N.figure)) return null;
+  const nums = computeNumbers(doc0);
+  const name = (id) => xrefLabel(id, nums, "label");
+  const file = baseName(info.original || "the file");
+  const fixed = opts.targets || null;
+  let scope = fixed ? "fixed" : chosen ? "same" : "order";
+  const targetsFor = (s) => (s === "fixed" ? fixed : replaceTargets(app.view.state.doc, pos, s));
+  const body = document.createElement("div");
+  body.className = "replace-file";
+  const thumb = (asset, page, cls) => `<img class="${cls}" src="${assetUrl(app.docId, asset, page, 0.3)}" alt="">`;
+  const pageMenu = (page) => `<select class="rf-page">${Array.from({ length: count }, (_, i) => `<option value="${i + 1}"${page === i + 1 ? " selected" : ""}>page ${i + 1}</option>`).join("")}`
+    + `<option value=""${page ? "" : " selected"}>Leave as it is</option></select>`;
+  const sameName = chosen ? baseName(chosen.attrs.original || "") : "";
+  body.innerHTML = `<p class="rf-file">The new file: <b>${esc(file)}</b>, ${plural(count, "page")}.</p>`
+    + (fixed ? "" : `<div class="rf-scope">
+      <label class="check"><input type="radio" name="rf-scope" value="same"${scope === "same" ? " checked" : ""}${chosen ? "" : " disabled"}> Every figure from the same file as this one${sameName ? ` (${esc(sameName)})` : ""}: each keeps its page</label>
+      <label class="check"><input type="radio" name="rf-scope" value="order"${scope === "order" ? " checked" : ""}> Every figure in the document, in order (the first ← page 1, the second ← page 2…)</label></div>`)
+    + `<div class="rf-rows"></div><div class="rf-extra"></div>
+    <p class="note">Each figure takes its new page’s own size and crop, as if just placed; legends stay as they are. ⌘Z puts every figure back.</p>`;
+  const rowsEl = body.querySelector(".rf-rows"), extraEl = body.querySelector(".rf-extra");
+  let mapping = null;
+  const paintExtra = () => {
+    const left = extraPages(mapping.rows, count);
+    mapping.extra = left;
+    const was = extraEl.querySelector(".rf-place");
+    const ticked = !!(was && was.checked);
+    extraEl.innerHTML = left.length
+      ? `<label class="check"><input type="checkbox" class="rf-place"${ticked ? " checked" : ""}> Place ${left.length === 1 ? `page ${left[0]}` : `pages ${left.join(", ")}`}, which no figure takes, as new figures after the last one replaced</label>` : "";
+  };
+  const paint = () => {
+    const targets = targetsFor(scope);
+    mapping = replaceMapping(targets, { count, pageIds: info.pageIds || [] }, scope === "fixed" ? "same" : scope);
+    rowsEl.innerHTML = mapping.rows.map((r, i) => {
+      const a = targets[i].attrs;
+      return `<div class="rf-row" data-i="${i}">${thumb(a.asset, a.page || 1, "rf-now")}<span class="rf-name">${esc(name(r.id))}</span><span class="rf-arrow">←</span>`
+        + `${pageMenu(r.page)}${r.page ? thumb(info.asset, r.page, "rf-new") : '<span class="rf-new rf-none">as it is</span>'}</div>`;
+    }).join("") || "<p class=\"note\">No figures to replace.</p>";
+    paintExtra();
+  };
+  rowsEl.addEventListener("change", (e) => {
+    const sel = e.target.closest(".rf-page");
+    if (!sel) return;
+    const row = sel.closest(".rf-row"), r = mapping.rows[Number(row.dataset.i)];
+    r.page = sel.value ? Number(sel.value) : null;
+    const old = row.querySelector(".rf-new");
+    old.outerHTML = r.page ? thumb(info.asset, r.page, "rf-new") : '<span class="rf-new rf-none">as it is</span>';
+    paintExtra();
+  });
+  body.addEventListener("change", (e) => {
+    if (e.target.name === "rf-scope") { scope = e.target.value; paint(); }
+  });
+  paint();
+  app.replaceDialogShown = { scope, rows: mapping.rows.length, linedUp: linedUp(mapping) };   // (the self-test reads it)
+  const ok = await openDialog({ title: opts.title || "Replace Figure File", body, width: 640,
+    buttons: [{ label: "Cancel", value: false }, { label: opts.action || "Replace", value: true, primary: true }],
+    validate: () => (mapping.rows.some((r) => r.page) ? null : "Choose a page for at least one figure.") });
+  if (!ok) return null;
+  const place = !!body.querySelector(".rf-place:checked");
+  return applyReplace(app, info, mapping.rows, place ? mapping.extra : [], opts);
+}
+
+// The replacement made (rows: [{id, page}]): each page's size and crop asked for, then one transaction
+async function applyReplace(app, info, rows, extra, opts = {}) {
+  const pages = [...new Set([...rows.map((r) => r.page).filter(Boolean), ...extra])];
+  let got;
+  try { got = await call("figure_pages", app.docId, info.asset, pages); } catch (e) { return message("Couldn't read the file’s pages", e.message); }
+  const sizes = new Map(got.pages.map((p) => [p.page, p]));
+  const { tr, replaced, placed } = replaceTr(app.view.state, rows, info, sizes, extra);
+  if (!replaced) return null;
+  app.view.dispatch(tr);
+  app.labelStates = null;
+  if (app.checkPane && app.checkPane.visible) app.checkPane.soon();
+  app.learnFigurePanels();
+  const file = baseName(info.original || "");
+  app.flash((opts.done ? opts.done(replaced, file) : `${plural(replaced, "figure")} now from ${file}${placed.length ? `, and ${plural(placed.length, "new figure")} after them` : ""}`
+    + `${info.sourceSig ? ` (${replaced + placed.length === 1 ? "it follows" : "they follow"} it as mosaic saves it)` : ""}`) + `. ⌘Z puts ${replaced + placed.length === 1 ? "it" : "them"} back.`, 9000);
+  if (info.sourceSig) autosaveHint(app, info);
+  return { replaced, placed };
 }
