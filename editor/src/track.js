@@ -88,19 +88,63 @@ export function goToSuggestion(dir) {
   };
 }
 
-// 3. Accepting and rejecting
+// 3. Accepting and rejecting.
+// The library (0.1.8) removes only the first two pieces of a deletion (or, rejecting, an insertion)
+// made of three or more pieces of differently formatted text: "are *very* variable" deleted and
+// accepted left " variable". So each such run is removed whole here first, and the library does
+// the rest (the shorter ones, the marks on what stays, whole paragraphs, formatting changes).
+function longRuns(doc, type, id) {
+  const runs = [];
+  doc.descendants((node, pos) => {
+    if (!node.inlineContent) return true;
+    let start = null, count = 0, end = 0;
+    const close = () => { if (count >= 3) runs.push([start, end]); start = null; count = 0; };
+    node.forEach((child, offset) => {
+      const m = type.isInSet(child.marks);
+      if (m && (id === undefined || m.attrs.id === id)) {
+        if (start === null) start = pos + 1 + offset;
+        count++;
+        end = pos + 1 + offset + child.nodeSize;
+      } else close();
+    });
+    close();
+    return false;
+  });
+  return runs;
+}
+
+function whole(command, kind) {
+  return (id) => (state, dispatch) => {
+    const run = id === undefined ? command : command(id);
+    const runs = longRuns(state.doc, state.schema.marks[kind], id);
+    if (!runs.length) return run(state, dispatch);
+    if (!dispatch) return true;
+    const tr = state.tr.setMeta(suggestChangesKey, { skip: true });
+    for (const [from, to] of runs.reverse()) {
+      // (as the library does: a space either side, one of them goes too)
+      const spaced = tr.doc.textBetween(from - 1, from, "x", "x") === " " && to < tr.doc.content.size && tr.doc.textBetween(to, to + 1, "x", "x") === " ";
+      tr.delete(from, to + (spaced ? 1 : 0));
+    }
+    run(state.apply(tr), (t) => { for (const step of t.steps) tr.step(step); });
+    dispatch(tr);
+    return true;
+  };
+}
+
+export const acceptOne = whole(applySuggestion, "deletion");
+export const rejectOne = whole(revertSuggestion, "insertion");
+export const acceptAll = whole(applySuggestions, "deletion")();
+export const rejectAll = whole(revertSuggestions, "insertion")();
+
 export function acceptAt(state, dispatch) {
   const s = suggestionAt(state);
-  return s ? applySuggestion(s.id)(state, dispatch) : false;
+  return s ? acceptOne(s.id)(state, dispatch) : false;
 }
 
 export function rejectAt(state, dispatch) {
   const s = suggestionAt(state);
-  return s ? revertSuggestion(s.id)(state, dispatch) : false;
+  return s ? rejectOne(s.id)(state, dispatch) : false;
 }
-
-export const acceptAll = applySuggestions;
-export const rejectAll = revertSuggestions;
 
 // 4. By reviewer: who made changes (and how many), and all of one person's accepted or rejected in
 // one change (one Undo), not itself recorded as a change
@@ -130,5 +174,5 @@ function byReviewer(name, command) {
   };
 }
 
-export const acceptAllBy = (name) => byReviewer(name, applySuggestion);
-export const rejectAllBy = (name) => byReviewer(name, revertSuggestion);
+export const acceptAllBy = (name) => byReviewer(name, acceptOne);
+export const rejectAllBy = (name) => byReviewer(name, rejectOne);

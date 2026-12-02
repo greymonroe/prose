@@ -4,7 +4,7 @@
 // Each is made on a copy; the document itself is untouched.
 
 import { EditorState } from "prosemirror-state";
-import { applySuggestions } from "@handlewithcare/prosemirror-suggest-changes";
+import { acceptAll as applySuggestions } from "./track.js";
 import { schema } from "./schema.js";
 import { typedAuthors, authorParagraphs } from "./switching.js";
 import { sectionsOf } from "./structure.js";
