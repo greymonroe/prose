@@ -209,12 +209,17 @@ the same. The DOI, [10.5281/zenodo.24720189](https://doi.org/10.5281/zenodo.2472
 the newest; version 0.2.0 on its own is [10.5281/zenodo.24725177](https://doi.org/10.5281/zenodo.24725177)
 (0.1.0: [10.5281/zenodo.24720190](https://doi.org/10.5281/zenodo.24720190)).
 
+## Credits
+
+prose's icon, the stack of pages with a pencil, is by **Kehan Zhao**, made for prose and used
+with permission.
+
 ## License
 
 The code is under the [MIT License](LICENSE); the documentation and pictures are under
-[CC BY 4.0](LICENSE-docs). The libraries, fonts, citation styles and journal templates prose
-carries from others are listed with their own licenses in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[CC BY 4.0](LICENSE-docs), except the app icon, which stays Kehan Zhao's (see Credits). The
+libraries, fonts, citation styles and journal templates prose carries from others are listed with
+their own licenses in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## For developers
 
