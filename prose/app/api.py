@@ -27,7 +27,7 @@ PREFS_FILE = os.path.join(SETTINGS_DIR, "prefs.json")
 # beside it, pagesFraction of the window, or hidden: pagesHidden) or "print" (Print Layout).
 # layoutVersion 2: prefs written since Pages Beside came; older ones are moved to it once
 # (_view_moved). Draft is no more: a view saved as "draft" is Pages Beside with the pages hidden.
-DEFAULT_PREFS = {"user_name": "", "paperpile_url": "", "bib_files": [], "recent": [],
+DEFAULT_PREFS = {"user_name": "", "paperpile_url": "", "bib_files": [], "recent": [], "claude_model": "",
                  "view": {"layout": "beside", "layoutVersion": 2, "pagesFraction": 0.45, "pagesHidden": False, "pages": True,
                           "navigation": True, "comments": True, "zoom": 1.0, "markup": "all"}}
 
@@ -116,6 +116,7 @@ class Api:
         self._launch_taken = False
         self._ready: set[str] = set()          # windows whose editor has started
         self.jobs: dict[str, dict] = {}   # exports running in the background (export_start)
+        self._claude_runs: dict = {}      # Claude at work on passages (app/claude.py), by run id
         self.workspaces: dict[str, Workspace] = {}
         self.lock = threading.Lock()
         self._prefs = None
@@ -2773,6 +2774,54 @@ docfile.save(doc, sys.argv[1])
         from .._labapp import platform
         platform.open_url(url, http=True)
         return True
+
+    # Claude (app/claude.py; editor/src/claude.js, claudepane.js): the person's own Claude Code,
+    # given a passage and no tools; its version comes back as tracked changes by "Claude"
+    def claude_info(self) -> dict:
+        from . import claude
+        program = claude.find_claude()
+        return {"available": bool(program), "program": program or ""}
+
+    def claude_start(self, ctx: dict, request: str, session_id: str | None = None) -> dict:
+        from . import claude
+        run = claude.start(ctx, request, session_id=session_id, model=self.prefs_get().get("claude_model") or "")
+        self._claude_runs[run.id] = run
+        return {"run": run.id}
+
+    def claude_poll(self, run: str, since: int = 0, wait: float = 2.0) -> dict | None:
+        """What Claude has done since event `since` (waiting up to `wait` s for something to)."""
+        r = self._claude_runs.get(run)
+        if not r:
+            return None
+        st = r.state(since, min(max(float(wait), 0.0), 10.0))
+        if st["status"] != "running" and since >= st["next"]:
+            self._claude_runs.pop(run, None)   # (all of it seen)
+        return st
+
+    def claude_stop(self, run: str) -> bool:
+        r = self._claude_runs.get(run)
+        if r:
+            r.stop()
+        return bool(r)
+
+    def selftest_claude(self, on: bool = True) -> dict:
+        """The self-test's stand-in for Claude Code (fake_claude.py), only while testing."""
+        if not on:
+            os.environ.pop("PROSE_CLAUDE", None)
+            return self.claude_info()
+        fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_claude.py")
+        d = self.selftest_dir()
+        if os.name == "nt":
+            prog = os.path.join(d, "claude.bat")
+            text = f'@"{sys.executable}" "{fake}" %*\r\n'
+        else:
+            prog = os.path.join(d, "claude")
+            text = f'#!/bin/sh\nexec "{sys.executable}" "{fake}" "$@"\n'
+        with open(prog, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(prog, 0o755)
+        os.environ["PROSE_CLAUDE"] = prog
+        return self.claude_info()
 
     # Help ▸ Report a Problem (diagnostics.py): a report file to send, the log's end in it
     def problem_report(self, notes: str = "") -> dict:

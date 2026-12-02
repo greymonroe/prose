@@ -56,6 +56,7 @@ import { sectionAt, sectionLabel, charsText } from "./sectioncount.js";
 import { compareDocs } from "./compare.js";
 import { parseLetter, commentSections, buildResponse } from "./response.js";
 import { ThesaurusPane } from "./thesauruspane.js";
+import { ClaudePane, claudePlugin } from "./claudepane.js";
 import { CheckPane } from "./checkpane.js";
 import { checkDocument } from "./check.js";
 import { onRunningHead, runningTitle, shortLength, shortParts } from "./shorttitle.js";
@@ -323,6 +324,7 @@ export class App {
     this.navigation = new Navigation(this.el.nav, this);
     this.preview = new Preview(this.el.preview, this);
     this.thesaurus = new ThesaurusPane(this, document.getElementById("thesaurus"));
+    this.claude = new ClaudePane(this, document.getElementById("claude"));
     this.checkPane = new CheckPane(this, document.getElementById("check"));
     this.abbrevPane = new AbbrevPane(this, document.getElementById("abbrevpane"));
     this.refPane = new RefPane(this, document.getElementById("refpane"));
@@ -543,6 +545,8 @@ export class App {
         tableEditing(),
         suggestChanges(),
         track.authorPlugin(() => this.author()),
+        // (the paragraphs Claude is working on, followed as the document changes: claudepane.js)
+        claudePlugin(),
         // (a comment typed over moves onto the new words; its words deleted, it's detached: anchors.js)
         commentAnchorsPlugin(),
         // (Print Layout: a figure printed on another page shown beside that page's sheet: awayfigs.js)
@@ -833,7 +837,7 @@ export class App {
       "Mod-Shift-=": cmd.format.superscript, "Mod-+": cmd.format.superscript, "Mod-=": cmd.format.subscript,
       "Mod-Alt-1": cmd.styles[2].run, "Mod-Alt-2": cmd.styles[3].run, "Mod-Alt-3": cmd.styles[4].run,
       "Mod-Shift-n": cmd.styles[0].run, "Mod-Shift-l": cmd.lists.bullets,
-      "Mod-Shift-e": run("trackToggle"), "Mod-Alt-a": run("newComment"), "Mod-Alt-f": run("insertFootnote"),
+      "Mod-Shift-e": run("trackToggle"), "Mod-Alt-a": run("newComment"), "Mod-Alt-k": run("askClaude"), "Mod-Alt-f": run("insertFootnote"),
       // (the equation: ⌃= on a Mac; Alt+= elsewhere, as in Word, since Ctrl+= is subscript there)
       "Mod-Enter": run("insertPageBreak"), [IS_MAC ? "Ctrl-=" : "Alt-="]: run("inlineEquationBox"), "Mod-k": run("insertLink"),
       // (a selected figure, table or numbered equation moved up or down the page: movefigure.js;
@@ -968,6 +972,7 @@ export class App {
       markupNone: () => this.setView({ markup: "none" }), markupOriginal: () => this.setView({ markup: "original" }),
       reviewers: () => this.reviewersDialog(), compare: () => this.compareWith(), responseToReviewers: () => this.responseToReviewers(),
       thesaurus: () => this.thesaurus.toggle(),
+      askClaude: () => this.claude.toggle(),
       checkSubmission: () => { if (this.refPane.visible) this.refPane.close(); if (this.grammarPane.visible) this.grammarPane.close(); this.checkPane.toggle(); }, submissionPackage: () => this.submissionPackage(),
       viewPrint: () => this.setView({ layout: "print" }), viewBeside: () => this.setView({ layout: "beside" }),
       togglePages: () => this.togglePages(), toggleNav: () => this.setView({ navigation: !this.prefs.view.navigation }),
@@ -7633,6 +7638,8 @@ export class App {
           R("Resolve", "resolve", "commentResolve", { title: "Mark the comment the cursor is in as resolved", enabled: (s) => { const id = this.comments.activeAt(s); return !!id && !!this.comments.threads[id]?.thread.length; } }),
           R("Delete", "deleteComment", "commentDelete", { title: "Delete the comment the cursor is in", enabled: (s) => !!this.comments.activeAt(s) }),
           R("Show Comments", "comment", "toggleComments", { active: () => this.prefs.view.comments })] },
+        { name: "Claude", items: [R("Ask Claude", "claude", "askClaude", { keys: "⌥⌘K", title: "Claude rewrites the selected text as you ask (tighten, clarify, fix grammar); its changes come in tracked, for you to accept or reject. Uses your own Claude Code",
+          active: () => !!this.claude && this.claude.visible })] },
         { name: "Proofing", items: [R("Thesaurus", "thesaurus", "thesaurus", { keys: "⇧F7", title: "Synonyms for the word at the cursor, how often each is used in papers, and scientific vocabularies' names for a term",
           active: () => !!this.thesaurus && this.thesaurus.visible }),
           R("Word Count", "wordcount", "wordCount", { title: "Each part's words against the journal's limits" })] },
@@ -7845,6 +7852,7 @@ export class App {
         { title: "Original", action: "markupOriginal", check: this.prefs.view.markup === "original" },
         { title: "Reviewers…", action: "reviewers" }, { title: "Compare Documents…", action: "compare" }, { title: "Combine Co-authors' Copies…", action: "combine" },
         { title: "Response to Reviewers…", action: "responseToReviewers" }, "-",
+        { title: "Ask Claude…", action: "askClaude", keys: "⌥⌘K" },
         { title: "Thesaurus", action: "thesaurus", keys: "⇧F7" },
         { title: "Word Count…", action: "wordCount" }, "-",
         { title: "Grammar", items: [{ title: "Check as You Type", action: "toggleGrammarLive", check: !!this.grammar && this.grammar.prefs().live },

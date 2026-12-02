@@ -958,6 +958,36 @@ body.markup-original .ProseMirror { cursor: default; }
 .response-ask .rsp-found { margin: 6px 0 10px; }
 .response-ask .check { display: flex; gap: 6px; align-items: center; }
 
+/* 24a. The Claude pane (claudepane.js), beside the page as the Thesaurus is */
+#claude { width: 330px; flex: none; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink); }
+body.show-claude #claude { display: flex; flex-direction: column; }
+#claude .cl-head { display: flex; gap: 6px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line-color); background: var(--chrome); }
+#claude .cl-what { flex: 1; color: var(--ink-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#claude .cl-head button { border: 0; background: none; font: 12px var(--ui); color: var(--ink-2); cursor: pointer; }
+#claude .cl-head button:hover { color: var(--ink); }
+#claude .cl-log { flex: 1; overflow-y: auto; padding: 8px 12px; display: flex; flex-direction: column; gap: 8px; }
+#claude .cl-msg { border-radius: 8px; padding: 7px 10px; line-height: 1.4; }
+#claude .cl-msg p { margin: 0 0 4px; }
+#claude .cl-msg p:last-child { margin-bottom: 0; }
+#claude .cl-you { align-self: flex-end; max-width: 85%; background: var(--accent-soft); border: 1px solid var(--accent-line); }
+#claude .cl-claude { background: var(--surface); border: 1px solid var(--line-color); }
+#claude .cl-working, #claude .cl-note, #claude .cl-done { color: var(--ink-2); font-size: 12px; padding: 2px 0; }
+#claude .cl-error { color: #b3261e; background: color-mix(in srgb, #b3261e 8%, transparent); }
+#claude .cl-missing { color: var(--ink-2); background: var(--surface); border: 1px dashed var(--line-color); }
+#claude .cl-count { color: var(--ink-2); font-size: 12px; }
+#claude .cl-actions { display: flex; gap: 6px; margin-top: 6px; }
+#claude .cl-ask { border-top: 1px solid var(--line-color); padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 6px; background: var(--chrome); }
+#claude .cl-quick { display: flex; flex-wrap: wrap; gap: 4px; }
+#claude .cl-quick button, #claude .cl-actions button { border: 1px solid var(--line-color); background: var(--surface); border-radius: 12px; padding: 1px 9px; font: 12px var(--ui); color: var(--ink); cursor: pointer; }
+#claude .cl-quick button:hover:not(:disabled), #claude .cl-actions button:hover { background: var(--accent-soft); border-color: var(--accent-line); }
+#claude .cl-input { font: 13px var(--ui); padding: 6px 8px; border: 1px solid var(--line-color); border-radius: 6px; resize: vertical; background: var(--surface); color: var(--ink); }
+#claude .cl-row { display: flex; gap: 6px; align-items: center; }
+#claude .cl-hint { flex: 1; color: var(--ink-2); font-size: 11px; }
+#claude .cl-send, #claude .cl-stop { font: 12.5px var(--ui); padding: 3px 10px; border-radius: 6px; cursor: pointer; }
+#claude .cl-send { border: 1px solid var(--accent); background: var(--accent); color: #fff; }
+#claude .cl-send:disabled { opacity: .5; cursor: default; }
+#claude .cl-stop { border: 1px solid var(--line-color); background: var(--surface); color: var(--ink); }
+
 /* 24. The Thesaurus pane (thesauruspane.js), beside the page; the right-click menu's submenus */
 #thesaurus { width: 330px; flex: none; overflow-y: auto; background: var(--surface-2); border-left: 1px solid var(--line-color); display: none; font: 13px var(--ui); color: var(--ink); }
 body.show-thesaurus #thesaurus { display: flex; flex-direction: column; }

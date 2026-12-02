@@ -1274,6 +1274,19 @@ Track Changes on doesn't flip tabs.
     limited to papers that mention your field words.
   - **Scientific vocabularies** gives MeSH, Gene Ontology and Plant Ontology names for a term.
   - Only the word, its neighbours and the field words are sent to those two services.
+- **Ask Claude** (Review ▸ Ask Claude ⌥⌘K, or right-click ▸ Ask Claude…): select a passage, say
+  what you want ("tighten this", "clearer for a general reader", or one of the buttons: Tighten,
+  Clearer, Grammar, Shorter), and Claude's version comes in as **tracked changes by "Claude"**, to
+  accept or reject like a co-author's (or all at once with the pane's Accept these / Reject these).
+  - It uses [Claude Code](https://claude.com/code), installed and signed in on your computer, with
+    your own account. There's nothing else to set up.
+  - A follow-up ("shorter still") continues the conversation: Claude's new version replaces its
+    last one. **New** starts again with whatever is selected.
+  - Claude sees only the passage, the two paragraphs either side, the title and the journal. It
+    gets no tools: it can't open files, run anything or search the web.
+  - Claude can't add, remove or change citations, cross-references or equations. They reach it as
+    fixed placeholders, and a version that drops, repeats or types one is refused and nothing
+    changes. A passage that already has tracked changes needs them accepted or rejected first.
 - **Navigation:** drag a heading to move its whole section. Right-click a heading to move it up or
   down, promote or demote it (with its subheadings), or select or delete it with its content.
 - **Numbered headings** (Layout ▸ Numbered Headings): 1, 1.1, 1.1.1, on the pages and in Word and
@@ -1729,6 +1742,7 @@ Updates says where things stand and when it last looked.
 | ⇧⌘L | Bullets |
 | ⇧⌘E | Track Changes on/off |
 | ⌥⌘A | New comment |
+| ⌥⌘K | Ask Claude (the selected passage) |
 | ⌥⌘F | Footnote |
 | ⌃= | Equation in the line, in a small box at the cursor |
 | ⌘K | Link |

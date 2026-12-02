@@ -5459,6 +5459,46 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, para: para() && hyphens(para()), title: title() && hyphens(title()) });
   });
 
+  await check("Claude (a stand-in for Claude Code): the selected passage rewritten as tracked changes by Claude; a follow-up replaces its version; Accept these; a citation dropped is refused", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const info = await call("selftest_claude", true);
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    const P = (...kids) => N.paragraph.create(null, kids);
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [
+      P(schema.text("Rates are really very variable "), N.citation.create({ keys: ["selftest2022"] }), schema.text(".")),
+      P(schema.text("The next paragraph stays as it is."))]));
+    const start = first + 1, end = first + v.state.doc.child(first ? 1 : 0).nodeSize - 1;
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, start, end)));
+    const pane = document.getElementById("claude");
+    app.run("askClaude");
+    await wait(30);
+    const opened = getComputedStyle(pane).display !== "none" && /1 paragraph/.test(pane.querySelector(".cl-what").textContent);
+    const tracked = () => { const out = []; v.state.doc.descendants((n) => { for (const m of n.marks) if (m.type === schema.marks.insertion || m.type === schema.marks.deletion) out.push(`${m.type.name[0]}:${m.attrs.author}:${n.text}`); return true; }); return out; };
+    const cites = () => { let k = 0; v.state.doc.descendants((n) => { if (n.type === N.citation) k++; return true; }); return k; };
+    await app.claude.ask("make it shorter");
+    const round1 = tracked().join("|") === "d:Claude:very " && /1 change, tracked as “Claude”/.test(pane.textContent);
+    await app.claude.ask("and shorter still");
+    const round2 = tracked().join("|") === "d:Claude:really very " && /Took out 'very' and 'really'/.test(pane.textContent);
+    [...pane.querySelectorAll(".cl-accept")].pop()?.click();
+    await wait(30);
+    const accepted = !tracked().length
+      && v.state.doc.child(first ? 1 : 0).textContent === "Rates are variable ." && cites() === 1
+      && v.state.doc.textContent.includes("The next paragraph stays as it is.");
+    // A new conversation that drops the citation: refused, nothing changed
+    pane.querySelector(".cl-new").click();
+    const before = v.state.doc;
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, start, start + 5)));
+    await app.claude.ask("drop the citation");
+    const refused = v.state.doc.eq(before) && /drops a citation/.test(pane.querySelector(".cl-error")?.textContent || "");
+    app.run("askClaude");
+    const closed = getComputedStyle(pane).display === "none";
+    await call("selftest_claude", false);
+    app.dirty = false;
+    const got = { available: info.available, opened, round1, round2, accepted, refused, closed };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, tracked: tracked(), text: v.state.doc.textContent, log: pane.querySelector(".cl-log").textContent });
+  });
+
   await check("Thesaurus: right-click ▸ Synonyms in the word's own form; ⇧F7 pane with meanings, usage in papers and vocabularies", async () => {
     // (the Mac's Oxford thesaurus: on Windows and Linux the thesaurus is Open English WordNet, a download
     // the person agrees to first (wordnet.py; tests/test_wordnet.py), which a fresh self-test hasn't)

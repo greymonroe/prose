@@ -138,6 +138,17 @@
 - **The editor (`editor/src/app.js`)** owns the ribbon, panes, status bar, dialogs and commands.
   `selftest.js` checks them inside the real window.
 
+- **Claude** (`app/claude.py`, `editor/src/claude.js`, `claudepane.js`): the person's own Claude
+  Code (`claude -p --output-format stream-json --tools "" --strict-mcp-config`), run in a folder of
+  prose's cache so `--resume` finds a follow-up's conversation. The passage goes as text with
+  `<i> <b> <sup> <sub> <sc> <u>` for formatting and `⟦n⟧` for each citation, cross-reference,
+  equation or line break; the reply's `<passage>` of `<p>`s is checked (every placeholder once, no
+  citation typed as text, the same number of paragraphs) and compared word by word with the
+  original, so kept words keep their marks (comments, links) and the rest is Claude's insertions
+  and deletions. A plugin follows the paragraphs' positions; a follow-up replaces Claude's last
+  version only while the document still has it. `fake_claude.py` stands in for Claude Code in the
+  tests and the self-test (`PROSE_CLAUDE`).
+
 ## 5. Next
 
 - **Sharing with co-authors who use prose:**

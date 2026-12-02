@@ -43,7 +43,7 @@
 
 /* The chrome: prose's colours made see-through, and its grey text a little darker (lighter in Dark)
    so it reads over the glass */
-:root[data-glass]:not([data-glass="off"]) :is(#menubar, #ribbon, #nav, #status, #thesaurus, #check, #refpane, #grammar, #pages-divider) {
+:root[data-glass]:not([data-glass="off"]) :is(#menubar, #ribbon, #nav, #status, #thesaurus, #claude, #check, #refpane, #grammar, #pages-divider) {
   --chrome: color-mix(in srgb, var(--glass-chrome) var(--glass-a), transparent);
   --chrome-2: color-mix(in srgb, var(--glass-chrome-2) var(--glass-a), transparent);
   --surface: color-mix(in srgb, var(--glass-surface) var(--glass-a), transparent);

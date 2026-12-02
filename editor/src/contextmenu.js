@@ -261,6 +261,7 @@ export class ContextMenu {
       sep();
     }
     items.push({ label: "New Comment", keys: "⌥⌘A", run: () => app.run("newComment") });
+    items.push({ label: "Ask Claude…", keys: "⌥⌘K", run: () => app.claude.open() });
     if (link) {
       items.push({ label: "Open Link", run: () => call("open_url", link.href) });
       items.push({ label: "Edit Link…", keys: "⌘K", run: () => app.insertLink(link) });

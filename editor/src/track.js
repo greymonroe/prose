@@ -162,6 +162,18 @@ export function reviewers(doc) {
 function byReviewer(name, command) {
   return (state, dispatch) => {
     const ids = [...new Set(listSuggestions(state.doc).filter((s) => (s.author || "Unknown author") === name).map((s) => s.id))];
+    return byIds(ids, command)(state, dispatch);
+  };
+}
+
+// These changes (Claude's last version: claudepane.js) accepted or rejected in one Undo
+export const acceptIds = (ids) => byIds(ids, acceptOne);
+export const rejectIds = (ids) => byIds(ids, rejectOne);
+
+function byIds(wanted, command) {
+  return (state, dispatch) => {
+    const here = new Set(listSuggestions(state.doc).map((s) => s.id));
+    const ids = wanted.filter((id) => here.has(id));
     if (!ids.length) return false;
     if (!dispatch) return true;
     const tr = state.tr;
