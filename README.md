@@ -62,7 +62,7 @@
 - **Figures placed exactly as they are.** PDFs from R or [mosaic](https://github.com/matthewwdavis/mosaic)
   go in as they are, cropped to their drawing, with legends lettered the journal's way. Place a mosaic
   document (.mff) itself and its figures follow it: when mosaic saves a changed R plot, the manuscript
-  shows it too.
+  shows it too, and the journal's panel labels go on a copy beside your file.
 - **Ready to submit.** **Check for Submission** lists what the journal would send back (word
   limits, missing statements, figures never cited); then export the journal's own LaTeX template,
   a Word file laid out like its pages, a PDF, or a whole submission package. A UC Davis

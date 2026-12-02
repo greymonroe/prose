@@ -1593,7 +1593,14 @@ class Api:
             return []
         updates = ws.check_links([{**f, "original": f.get("journalCopy") or f.get("original")} for f in figures])
         stale = journalfigs.stale_copies([f for f in figures if f.get("journalCopy")])
-        return updates + [{"relabel": True, "id": i} for i in stale]
+        # (a copy changed in mosaic while its document was saved too: left as it is, and said once)
+        told = ws.__dict__.setdefault("_told_edited", set())
+        notes = []
+        for e in journalfigs.edited_copies([f for f in figures if f.get("journalCopy")]):
+            if (e["copy"], e["sig"]) not in told:
+                told.add((e["copy"], e["sig"]))
+                notes.append({"note": e["note"], "id": e["id"]})
+        return updates + [{"relabel": True, "id": i} for i in stale] + notes
 
     # Figures from mosaic in the journal's look (journalfigs.py): the journal's copy of each figure's
     # mosaic document, its panel labels as the journal draws them, saved beside it
@@ -1684,11 +1691,22 @@ class Api:
                                        for f in figures if f.get("journalCopy")], "made": [], "notes": []}
                 current = {f.get("id"): f for f in figures}
                 updates = []
+                from .. import mosaicdocs
                 for f in res["figures"]:
                     cur = current.get(f["id"]) or {}
                     if not f.get("show") or not os.path.isfile(f["show"]):
                         continue
-                    info = ws.add_figure(f["show"], int(cur.get("page") or 1))
+                    if mosaicdocs.is_document(f["show"]):
+                        # (a figure placed from its mosaic document shows the copy itself, drawn from the
+                        # PDF mosaic made with it while that's as prose made it; its page followed by id)
+                        made = f.get("pdf") if f.get("journalCopy") and name and \
+                            journalfigs.state(journalfigs.source_of(cur.get("original")), key, cur.get("original")) == "current" else None
+                        rec = ws.drawn(f["show"], entry["progress"] if not made else None, made)
+                        page = mosaicdocs.page_for(rec["pageIds"], cur.get("pageId"), cur.get("page")) or int(cur.get("page") or 1)
+                        info = ws.add_mosaic(f["show"], page)
+                        info["page"] = page
+                    else:
+                        info = ws.add_figure(f["show"], int(cur.get("page") or 1))
                     if info["asset"] != cur.get("asset") or f["journalCopy"] != (cur.get("journalCopy") or ""):
                         updates.append({"id": f["id"], "journalCopy": f["journalCopy"], **info})
                 entry["result"] = {"updates": updates, "made": res["made"], "notes": res["notes"]}

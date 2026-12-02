@@ -5124,7 +5124,8 @@ export class App {
     try { updates = await call("check_figures", this.docId, figs); } catch { return; }
     // (a figure showing a journal's copy whose own file was exported again: the copy made again)
     if (updates.some((u) => u.relabel)) this.relabelFigures({ quiet: true });
-    updates = updates.filter((u) => !u.relabel);
+    for (const u of updates.filter((x) => x.note)) this.flash(u.note, 12000);
+    updates = updates.filter((u) => !u.relabel && !u.note);
     if (!updates.length) return;
     this.labelStates = null;
     // (each updated figure's panels read again once its new picture is in: panels.js)
@@ -5974,6 +5975,7 @@ export class App {
       const a = n.attrs;
       // (a crop to the drawing follows the new labels; a crop by hand stays: the drawing is the same)
       tr.setNodeMarkup(pos, null, { ...a, asset: u.asset, width: u.width, height: u.height, journalCopy: u.journalCopy || "",
+        ...(u.sourceSig ? { page: u.page || a.page, pageId: u.pageId || a.pageId, sourceSig: u.sourceSig } : {}),   // (a mosaic document's copy: mosaicfigs.js)
         ...(a.autocrop ? { cropTop: u.crop_top || 0, cropBottom: u.crop_bottom || 0 } : {}) });
       return true;
     });

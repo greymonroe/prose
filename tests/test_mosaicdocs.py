@@ -1,7 +1,8 @@
 """mosaic documents placed as figures (prose/mosaicdocs.py): drawn by mosaic's command line into the
 document's own figures; each figure follows its .mff as it's saved again (drawn again once per
-change, never from a half-written file), its page followed by the page's id in the document; alt
-text and panel labels read from it. (Needs mosaic's command line: skipped without.)"""
+change, never from a half-written file), its page followed by the page's id in the document; the
+journal's copy of it made beside it and followed in turn; alt text and panel labels read from it.
+(Needs mosaic's command line: skipped without.)"""
 import json
 import os
 import subprocess
@@ -191,6 +192,43 @@ def test_pages_followed_by_id_when_they_move(env):
     assert mosaicdocs.page_for(["x", "y"], "gone", 1) is None and mosaicdocs.page_for(["x"], "", 3) is None
 
 
+def test_journal_copy_beside_it_followed_and_made_again(env):
+    ws, folder, src, make = env
+    make([{"id": "pg_one", "letters": "ab"}, {"id": "pg_two", "letters": "ab"}])
+    own = src.read_bytes()
+    info = ws.add_figure(str(src), 1)
+    fig = {"id": "fig-a", "original": str(src), "page": 1, "journalCopy": "", "pageId": "pg_one"}
+    assert journalfigs.source_of(str(src)) == str(src)
+    res = journalfigs.prepare([fig], "cell", "Cell")
+    copy, pdf = folder / "main_figures_cell.mff", folder / "main_figures_cell.pdf"
+    assert copy.exists() and pdf.exists() and src.read_bytes() == own, "the copy beside it; his own .mff never written to"
+    assert res["made"] == ["main_figures_cell.mff"]
+    assert res["figures"] == [{"id": "fig-a", "show": str(copy), "journalCopy": str(copy), "pdf": str(pdf)}]
+    assert journalfigs.state(str(src), "cell", str(src)) == "current"
+    states = journalfigs.label_states([fig], "cell", "Cell")
+    assert states["figures"][0]["needs"] is True and states["figures"][0]["copy"] == str(copy)
+    # Shown: the copy, drawn from the PDF mosaic made with it (not drawn again)
+    shown = ws.add_mosaic(str(copy), 1, pdf=str(pdf))
+    fig.update(journalCopy=str(copy), asset=shown["asset"], sourceSig=shown["sourceSig"])
+    assert ws.check_links([{**fig, "original": str(copy)}]) == [] and journalfigs.stale_copies([fig]) == []
+    # His document saved again, the copy untouched: the copy is to be made again
+    make([{"id": "pg_one", "letters": "abc"}, {"id": "pg_two", "letters": "ab"}])
+    assert journalfigs.stale_copies([fig]) == ["fig-a"] and journalfigs.edited_copies([fig]) == []
+    assert journalfigs.prepare([fig], "cell", "Cell")["made"] == ["main_figures_cell.mff"]
+    # He edits the copy in mosaic: prose follows the copy
+    make([{"id": "pg_one", "letters": "abc", "height_mm": 75}, {"id": "pg_two", "letters": "ab"}], path=copy)
+    ups = wait_updates(ws, [{**fig, "original": str(copy)}])
+    assert len(ups) == 1 and abs(ups[0]["height"] - 75) < 0.5
+    assert journalfigs.stale_copies([fig]) == [] and journalfigs.state(str(src), "cell", str(src)) == "edited"
+    # …and then his own document changes too: the copy is left, and he's told
+    make([{"id": "pg_one", "letters": "abcd"}, {"id": "pg_two", "letters": "ab"}])
+    assert journalfigs.stale_copies([fig]) == []
+    notes = journalfigs.edited_copies([fig])
+    assert [n["id"] for n in notes] == ["fig-a"] and "was changed in mosaic after prose made it" in notes[0]["note"]
+    res = journalfigs.prepare([fig], "cell", "Cell")
+    assert res["made"] == [] and res["figures"][0]["journalCopy"] == str(copy)
+
+
 def test_alt_text_and_panel_labels_from_the_document(env):
     from prose import figalt, panels
     ws, folder, src, make = env
@@ -284,6 +322,25 @@ def test_placing_through_prose_drawn_in_the_background_and_pasted_from_finder(en
     monkeypatch.setattr(journalfigs, "find_mosaic", lambda: None)
     with pytest.raises(ValueError, match="prose needs mosaic installed"):
         api.add_figure("d", str(src))
+
+
+def test_an_edited_copy_while_the_document_changed_is_said_once(env):
+    from prose.app import api as api_mod
+    ws, folder, src, make = env
+    make([{"id": "pg_one", "letters": "ab"}])
+    api = api_mod.Api()
+    api.workspaces["d"] = ws
+    fig = {"id": "fig-a", "original": str(src), "page": 1, "pageId": "pg_one"}
+    journalfigs.prepare([fig], "cell", "Cell")
+    copy = folder / "main_figures_cell.mff"
+    shown = ws.add_mosaic(str(copy), 1)
+    fig.update(journalCopy=str(copy), asset=shown["asset"], sourceSig=shown["sourceSig"])
+    make([{"id": "pg_one", "letters": "abc", "height_mm": 70}], path=copy)   # (changed in mosaic)
+    make([{"id": "pg_one", "letters": "abcd"}])                             # (and his own document too)
+    first = [u for u in api.check_figures("d", [fig]) if u.get("note")]
+    assert len(first) == 1 and "main_figures_cell.mff was changed in mosaic after prose made it" in first[0]["note"]
+    assert not [u for u in api.check_figures("d", [fig]) if u.get("note")], "said once"
+    assert not [u for u in api.check_figures("d", [fig]) if u.get("relabel")], "the copy isn't made again"
 
 
 def test_choose_page_learns_the_pages_id(env):

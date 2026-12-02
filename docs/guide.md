@@ -882,6 +882,10 @@ Track Changes on doesn't flip tabs.
     about its centre if the letter is centred, and stays on the page.
   - Check for Submission flags figures whose labels aren't in the journal's style (Fix: Relabel),
     and Format ▸ Relabel Figures from mosaic does it at any time. ⌘Z puts back your own file.
+  - A figure placed from a mosaic document itself gets the same: main_figures_cell.mff and .pdf
+    beside main_figures.mff, and the figure shows the copy, following it as you change it in mosaic.
+    When your own .mff changes and the copy hasn't been touched, the copy is made again; when both
+    have changed, the copy is left as it is and prose tells you.
   - It needs mosaic's command line with its `--journal` option (found on the PATH or in a conda
     environment; `PROSE_MOSAIC` names it).
 - **Parts a journal doesn't use** (bioRxiv's Short summary in Nature, Cell's Highlights in PNAS)
