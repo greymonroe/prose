@@ -903,6 +903,9 @@ Track Changes on doesn't flip tabs.
     beside main_figures.mff, and the figure shows the copy, following it as you change it in mosaic.
     When your own .mff changes and the copy hasn't been touched, the copy is made again; when both
     have changed, the copy is left as it is and prose tells you.
+  - **Before an export** (PDF, Word or LaTeX), if figures from mosaic don't have the journal's panel
+    labels, prose asks first: Export as They Are, or Relabel, then Export. Tick "Don't ask again
+    for this document" to stop the question; Check for Submission still lists the labels.
   - It needs mosaic's command line with its `--journal` option (found on the PATH or in a conda
     environment; `PROSE_MOSAIC` names it).
 - **Parts a journal doesn't use** (bioRxiv's Short summary in Nature, Cell's Highlights in PNAS)

@@ -31,7 +31,7 @@ import { pictureScale, columnLeft, textRoomPx } from "./beside.js";
 import { browserLean } from "./breakcaret.js";
 
 import { findJournal, documentJournal } from "./journalsearch.js";
-import { drawnFigure, replaceFigureFile, linkToMosaic } from "./mosaicfigs.js";
+import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from "./mosaicfigs.js";
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -7215,6 +7215,39 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { listed, copied, back };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, row: row && row.textContent, f: f.map((a) => a.journalCopy) });
+  });
+
+  await check("Exporting with figures from mosaic that lack the journal’s panel labels: asked first (Relabel, then Export; Export as They Are; Cancel); Don’t ask again keeps it from asking for this document", async () => {
+    const made = await placeMosaicDocument();
+    if (!made) return true;
+    app.setJournal("cell");
+    app.labelStates = null;
+    const dir = await call("selftest_dir");
+    const exporting = app.exportAs("pdf", `${dir}/mff-labels.pdf`);
+    let ask = await nextDialog();
+    const asked = !!ask && ask.textContent.includes("Give the figures Cell’s panel labels first?") && ask.textContent.includes("2 figures from mosaic have panel labels not in Cell’s style")
+      && [...ask.querySelectorAll(".dialog-buttons button")].map((b) => b.textContent).join("|") === "Cancel|Export as They Are|Relabel, then Export";
+    if (ask) [...ask.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Cancel")?.click();
+    const cancelled = (await exporting) === null;
+    // Don't ask again (kept in the document's settings), and Export as They Are: exported, and not asked after
+    const exporting2 = app.exportAs("pdf", `${dir}/mff-labels.pdf`);
+    ask = await nextDialog();
+    if (ask) {
+      ask.querySelector(".lf-never").checked = true;
+      [...ask.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Export as They Are")?.click();
+    }
+    let panel = null;
+    for (let i = 0; i < 900 && !(panel && panel.classList.contains("done")); i++) { await wait(100); panel = document.querySelector("dialog.export-panel"); }
+    const exported = !!panel && panel.classList.contains("done") && mosaicFigs().every((a) => !a.journalCopy);
+    if (panel) panel.querySelector(".export-ok")?.click();
+    await exporting2;
+    const never = app.settings.labelsBeforeExport === false && (await labelsBeforeExport(app)) === true && !dialogOpen();
+    delete app.settings.labelsBeforeExport;
+    app.setJournal("nature");
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    const got = { asked, cancelled, exported, never };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, ask: ask && ask.textContent.slice(0, 300) });
   });
 
   await check("Replace Figure File: three figures from pages of one PDF put onto a new four-page PDF at once, each on its own page, the page left over offered (unticked) as a new figure; one ⌘Z puts all three back", async () => {

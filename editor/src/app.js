@@ -86,7 +86,7 @@ import { OpenClock } from "./openclock.js";
 import { figrefsPlugin, undoFigref, contextFor, convert as convertFigrefs, plan as planFigrefs, formsOf, describe as describeFigrefs, supplementaryFigures, linkPass, absorbChanged, absorbRange, panelsText } from "./figrefs.js";
 import { flashPlugin, followRef, peelPanels, setPanels, centreDelta, FLASH_MS } from "./panelrefs.js";
 import { figureGuardPlugin, guardKey, ALLOW, lostReferences, repointChoices, repoint, tidyReferences, describeTidy, unlinkRefs } from "./lostrefs.js";
-import { drawnFigure, autosaveHint, updatedText, refreshBeside, linkable, replaceFigureFile, linkToMosaic } from "./mosaicfigs.js";
+import { drawnFigure, autosaveHint, updatedText, refreshBeside, linkable, labelsBeforeExport, replaceFigureFile, linkToMosaic } from "./mosaicfigs.js";
 import { followRenamed } from "./supplement.js";
 import { typedAuthors, parseAuthors, authorParagraphs, abstractSection, abstractBox, abstractIntoBox, abstractIntoSection } from "./switching.js";
 import { parIndentPlugin } from "./parindent.js";
@@ -7001,6 +7001,8 @@ export class App {
       return message("No LaTeX template yet", `prose doesn't have ${this.journal().name}'s LaTeX template yet. Export a Word document or a PDF instead, or choose another journal in Layout.`);
     }
     if (kind === "latex" && !(await this.templateFilesReady())) return null;
+    // (figures from mosaic without the journal's panel labels: relabelled first, if wanted: mosaicfigs.js)
+    if (!opts.labelsAsked && !(await labelsBeforeExport(this))) return null;
     // (the Supplementary Information goes as a file of its own beside it, the manuscript listing it as
     // the journal asks: its own file's, when it has one)
     const supp = supplementOf(doc);

@@ -1,15 +1,16 @@
 // mosaic documents as figures (prose/mosaicdocs.py). A .mff placed (Insert ▸ Picture, a drop, a paste
 // from Finder) is drawn by mosaic's command line in the background, then its pages are chosen as for a
 // PDF of several pages; each figure follows the .mff as mosaic saves it (app.js checkFigures). Here too:
-// Link to the mosaic document for figures placed the older way (a PDF with its .mff beside it), and the
-// Replace Figure File dialog (its mapping in replacemap.js), which Link is built on.
+// the question before an export when figures from mosaic lack the journal's panel labels, Link to the
+// mosaic document for figures placed the older way (a PDF with its .mff beside it), and the Replace Figure
+// File dialog (its mapping in replacemap.js), which Link is built on.
 
 import { call, assetUrl } from "./rpc.js";
 import { openDialog, message, esc } from "./dialogs.js";
 import { schema } from "./schema.js";
 import { baseName } from "./paths.js";
 import { computeNumbers, xrefLabel } from "./numbering.js";
-import { replaceTargets, replaceMapping, extraPages, linedUp, replaceTr, linkableFigures, figureList } from "./replacemap.js";
+import { replaceTargets, replaceMapping, extraPages, linedUp, replaceTr, linkableFigures, lackingLabels, figureList } from "./replacemap.js";
 
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -67,6 +68,36 @@ export async function refreshBeside(app, figs) {
 }
 
 export const linkable = (app) => linkableFigures(app.view.state.doc, app.mffBeside);
+
+// Before Export as PDF, Word or LaTeX: figures from mosaic that lack the journal's panel labels (as Check
+// for Submission sees them) offered relabelling first, once; "Don't ask again" kept in the document's
+// settings. false: the export was cancelled
+export async function labelsBeforeExport(app) {
+  const j = app.journal();
+  if (!j.mosaic_name || app.settings.labelsBeforeExport === false || !app.figuresWithFiles().length) return true;
+  if (!app.labelStates || app.labelStates.key !== j.key) await app.refreshLabelStates();
+  for (let i = 0; i < 600 && app.labelStatesBusy; i++) await wait(100);
+  const ls = app.labelStates;
+  if (!ls || ls.key !== j.key || !ls.mosaic) return true;
+  const off = lackingLabels(app.view.state.doc, ls);
+  if (!off.length) return true;
+  const body = document.createElement("div");
+  body.className = "labels-first";
+  body.innerHTML = `<p>${off.length === 1 ? "A figure from mosaic has" : `${off.length} figures from mosaic have`} panel labels not in ${esc(j.name)}’s style. prose can have mosaic make a copy with ${esc(j.name)}’s labels beside your own files, and export with that; your own files stay as they are.</p>
+    <label class="check"><input type="checkbox" class="lf-never"> Don’t ask again for this document</label>`;
+  const choice = await openDialog({ title: `Give the figures ${j.name}’s panel labels first?`, body, width: 520,
+    buttons: [{ label: "Cancel", value: null }, { label: "Export as They Are", value: "asis" }, { label: "Relabel, then Export", value: "relabel", primary: true }] });
+  if (!choice) return false;
+  if (body.querySelector(".lf-never").checked) {
+    app.settings.labelsBeforeExport = false;
+    app.markDirty();
+  }
+  if (choice === "relabel") {
+    const st = await app.relabelFigures();
+    if (st && (st.error || st.cancelled)) return false;
+  }
+  return true;
+}
 
 // Replace Figure File… (right-click a figure ▸ Replace File…, Insert ▸ Replace Figure File…): a PDF or a
 // mosaic document chosen, then the figures and the page each takes. pos: the figure clicked (null: none).

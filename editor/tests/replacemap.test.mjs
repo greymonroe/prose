@@ -1,13 +1,13 @@
 // Replace Figure File (replacemap.js): which figures a new file replaces and which page each takes —
 // the same file's figures by their pages (a mosaic document's by page id), or every figure in order;
 // pages left over and figures left as they are; the one transaction (one ⌘Z), fresh size and crop with
-// the legend and hand-written alt text kept; Link's list.
+// the legend and hand-written alt text kept; Link's and the before-export question's lists.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "prosemirror-state";
 import { undo, history } from "prosemirror-history";
 import { schema } from "../src/schema.js";
-import { replaceTargets, replaceMapping, extraPages, linedUp, replaceTr, replacedAttrs, linkableFigures, figureList } from "../src/replacemap.js";
+import { replaceTargets, replaceMapping, extraPages, linedUp, replaceTr, replacedAttrs, linkableFigures, lackingLabels, figureList } from "../src/replacemap.js";
 
 const N = schema.nodes;
 const p = (text) => N.paragraph.create(null, schema.text(text));
@@ -104,6 +104,14 @@ test("Link to the mosaic document: exported PDFs with a .mff beside them, not ye
   const got = linkableFigures(doc, new Map([["/f/main.pdf", "/f/main.mff"]]));
   assert.deepEqual(got.map((f) => [f.attrs.id, f.mosaic]), [["fig-a", "/f/main.mff"]]);
   assert.deepEqual(linkableFigures(doc, new Map()), []);
+});
+
+test("before an export: the figures from mosaic lacking the journal's labels, as Check counts them", () => {
+  const doc = N.doc.create(null, [fig("fig-a", { original: "/f/main.mff" }), fig("fig-b", { original: "/f/main.mff", journalCopy: "/f/main_cell.mff" }),
+    fig("fig-c", { original: "/f/x.pdf" })]);
+  const labels = { figures: [{ id: "fig-a", needs: true, copy: "/f/main_cell.mff" }, { id: "fig-b", needs: true, copy: "/f/main_cell.mff" }, { id: "fig-c", needs: false, copy: "" }] };
+  assert.deepEqual(lackingLabels(doc, labels), ["fig-a"]);
+  assert.deepEqual(lackingLabels(doc, null), []);
 });
 
 test("a figure from a mosaic document keeps its page id and the document's signature through saving and copying", async () => {

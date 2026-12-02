@@ -119,3 +119,18 @@ export function linkableFigures(doc, beside) {
   return figureList(doc).filter((f) => /\.pdf$/i.test(f.attrs.original || "") && beside.get(f.attrs.original))
     .map((f) => ({ ...f, mosaic: beside.get(f.attrs.original) }));
 }
+
+// For the question before an export: the figures from mosaic (labels: app.js labelStates) whose panel
+// labels aren't the journal's (they need its copy and don't show it), as Check for Submission counts them
+export function lackingLabels(doc, labels) {
+  if (!labels || !labels.figures || !labels.figures.length) return [];
+  const byId = new Map(labels.figures.map((f) => [f.id, f]));
+  const out = [];
+  doc.descendants((n) => {
+    if (n.type !== N.figure) return !n.isTextblock;
+    const f = byId.get(n.attrs.id);
+    if (f && f.needs === true && (n.attrs.journalCopy || "") !== f.copy) out.push(n.attrs.id);
+    return false;
+  });
+  return out;
+}
