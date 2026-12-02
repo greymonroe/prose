@@ -46,13 +46,24 @@ Markdown, and write & < > as &amp; &lt; &gt;.
 - Keep the same number of paragraphs, in the same order.
 - You have no tools and see only what's given here. If the request can't be done with that, say so \
 and send the passage back unchanged.
-- Reply with at most two short sentences on what you changed, then the whole passage:
+- A changed passage goes back whole, in this form, with nothing after </passage>:
 <passage>
 <p>first paragraph</p>
 <p>second paragraph</p>
 </passage>
-Nothing after </passage>. In a follow-up, send the whole passage again, as it should now read in \
-full, starting from the original passage you were first given."""
+In a follow-up, send the whole passage again, as it should now read in full, starting from the \
+original passage you were first given."""
+
+# What the reply holds: a passage rewritten as asked, or a comment answered
+FORMAT = {
+    "edit": """Reply with at most two short sentences on what you changed, then the whole passage.""",
+    "comment": """This time you are answering a comment someone left on the passage (a co-author's, a \
+reviewer's, or the author's own note). Reply with <reply>one to three sentences for the comment \
+thread</reply>, written to the commenter: what you changed and why, or, when the text shouldn't \
+change (a question, praise, a decision only the author can make, a citation to add or check, \
+data you don't have), the answer or what the author needs to do. Then, only if the text should \
+change, the whole passage. No <passage> when nothing in the text changes.""",
+}
 
 
 def find_claude() -> str | None:
@@ -118,6 +129,13 @@ def build_prompt(ctx: dict, request: str) -> str:
         lines.append("\nWhat comes just after (to read, not to change):\n" + "\n\n".join(ctx["after"]))
     if ctx.get("atoms"):
         lines.append("\nIts placeholders:\n" + "\n".join(f"- {a}" for a in ctx["atoms"]))
+    c = ctx.get("comment")
+    if c:
+        lines.append(f"\nThe comment, on the words “{c.get('on', '')}”:")
+        for m in c.get("thread") or []:
+            lines.append(f"- {m.get('author') or 'Someone'}: {m.get('text', '')}")
+        if c.get("readonly"):
+            lines.append("The passage has tracked changes in it now, so it can't be changed: reply only, no <passage>.")
     lines.append(f"\nThe request: {request.strip()}")
     return "\n".join(lines)
 
@@ -225,11 +243,11 @@ class ClaudeRun:
                     "session_id": self.session_id, "reply": self.reply if self.status == "done" else "", "cost": self.cost}
 
 
-def command(program: str, prompt: str, session_id: str | None = None, model: str = "") -> list[str]:
+def command(program: str, prompt: str, session_id: str | None = None, model: str = "", mode: str = "edit") -> list[str]:
     if prompt.startswith("-"):
         prompt = "The request: " + prompt   # (not taken for an option)
     cmd = [program, "-p", prompt, "--output-format", "stream-json", "--verbose",
-           "--tools", "", "--strict-mcp-config", "--append-system-prompt", SYSTEM]
+           "--tools", "", "--strict-mcp-config", "--append-system-prompt", SYSTEM + "\n\n" + FORMAT.get(mode, FORMAT["edit"])]
     if session_id:
         cmd += ["--resume", session_id]
     if model:
@@ -237,15 +255,16 @@ def command(program: str, prompt: str, session_id: str | None = None, model: str
     return cmd
 
 
-def start(ctx: dict, request: str, session_id: str | None = None, model: str = "") -> ClaudeRun:
+def start(ctx: dict, request: str, session_id: str | None = None, model: str = "", mode: str = "edit") -> ClaudeRun:
     """Start Claude on a passage. ctx: from the editor (claudepane.js). A session_id continues that
     conversation (the request alone is sent)."""
     program = find_claude()
     if not program:
         raise RuntimeError("Claude Code isn't installed (or prose can't find it)")
     if session_id:
-        prompt = (f"Follow-up: {request.strip()}\n\nSend the whole passage again as it should now read, revised "
-                  "from the original passage, with <passage> and <p> as before.")
+        prompt = (f"Follow-up: {request.strip()}\n\nIf the text should change, send the whole passage again as it "
+                  "should now read, revised from the original passage, with <passage> and <p> as before."
+                  + (" Put what's for the comment thread in <reply>." if mode == "comment" else ""))
     else:
         prompt = build_prompt(ctx, request)
-    return ClaudeRun(command(program, prompt, session_id, model), work_dir(), tool_env(program))
+    return ClaudeRun(command(program, prompt, session_id, model, mode), work_dir(), tool_env(program))

@@ -1,4 +1,5 @@
-// The Claude pane (Review ▸ Ask Claude, ⌥⌘K, right-click ▸ Ask Claude…), beside the page as the
+// The Claude pane (Review ▸ Ask Claude, ⌥⌘K, right-click ▸ Ask Claude…; a comment card's Ask
+// Claude: answerComment), beside the page as the
 // Thesaurus is. Select a passage, say what you want ("tighten this", "clearer for a general
 // reader"), and Claude's version comes into the document as tracked changes by "Claude", to
 // accept or reject like a co-author's (claude.js). A follow-up ("shorter still") continues the
@@ -11,7 +12,8 @@
 import { Plugin, PluginKey } from "prosemirror-state";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { call } from "./rpc.js";
-import { CLAUDE, passageOf, passageForClaude, contextAround, rewritePassage } from "./claude.js";
+import { CLAUDE, passageOf, passageIn, passageForClaude, contextAround, rewritePassage, commentReply, hasPassage } from "./claude.js";
+import { commentSpans } from "./anchors.js";
 import { acceptIds, rejectIds } from "./track.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -130,12 +132,35 @@ export class ClaudePane {
     return div;
   }
 
-  async ask(request) {
+  // A comment answered (its card's Ask Claude): the paragraphs it's on, its thread; Claude's reply
+  // goes in the thread as Claude's, and the change it asks for, if any, into the text as usual
+  async answerComment(id) {
+    if (this.busy) { this.app.flash("Claude is still working on the last request"); return; }
+    const state = this.app.view.state;
+    const span = commentSpans(state.doc).get(id);
+    const t = this.app.comments.threads[id];
+    if (!span || span.from == null || !t?.thread.length) { this.app.flash("That comment isn't on any words in the text"); return; }
+    let p = passageIn(state, span.from, span.to);
+    let readonly = false;
+    if (p.error) {
+      if (!p.tracked) { this.app.flash(p.error, 6000); return; }
+      p = { blocks: p.tracked };   // (tracked changes in it: Claude replies, the text stays)
+      readonly = true;
+    }
+    await this.open();
+    this.conv = { originals: p.blocks.map((b) => b.node), applied: null, session: null, ids: [], comment: { id, on: span.text, readonly } };
+    this.log.innerHTML = "";
+    this.app.view.dispatch(state.tr.setMeta(claudeKey, { starts: p.blocks.map((b) => b.pos) }).setMeta("addToHistory", false));
+    this.say("note", `Answering ${esc(t.thread[0].author || "a")}'s comment on “${esc(span.text.slice(0, 60))}${span.text.length > 60 ? "…" : ""}”.`);
+    await this.ask("Answer this comment.", { blocks: p.blocks, follow: true });
+  }
+
+  async ask(request, preset = null) {
     request = String(request || "").trim();
     if (!request || this.busy) return;
     if (!this.info) this.info = await call("claude_info").catch(() => ({ available: false }));
     if (!this.info.available) { this.app.flash("Claude Code isn't installed (or prose can't find it): see claude.com/code", 6000); return; }
-    const p = this.target();
+    const p = preset || this.target();
     if (p.error) { this.app.flash(p.error, 6000); return; }
     const state = this.app.view.state;
     if (!p.follow) {
@@ -156,7 +181,12 @@ export class ClaudePane {
       const blocks = p.blocks.map((b, i) => ({ pos: b.pos, node: conv.originals[i] }));
       const ctx = conv.session ? {} : this.context(state, p.blocks.map((b, i) => ({ pos: b.pos, node: conv.originals[i] })));
       if (!conv.session) Object.assign(ctx, passageForClaude(blocks));
-      const { run } = await call("claude_start", ctx, request, conv.session);
+      const c = conv.comment;
+      if (c && !conv.session) {
+        const thread = this.app.comments.threads[c.id]?.thread || [];
+        ctx.comment = { on: c.on, readonly: c.readonly, thread: thread.map((m) => ({ author: m.author, text: m.text || (m.image ? "(a drawing)" : "") })) };
+      }
+      const { run } = await call("claude_start", ctx, request, conv.session, c ? "comment" : "edit");
       this.run = { id: run, since: 0 };
       for (;;) {
         st = await call("claude_poll", run, this.run.since, 2);
@@ -185,6 +215,17 @@ export class ClaudePane {
   // Claude's version into the document, in place of the passage (or of its last version)
   take(reply, conv) {
     const view = this.app.view;
+    if (conv.comment) {
+      // Its answer in the comment's thread; the text changed only when it sent a passage
+      const { reply: answer, rest } = commentReply(cleanNote(reply));
+      if (answer && this.app.comments.postAs(conv.comment.id, CLAUDE, answer)) this.say("claude", `<p>${esc(answer)}</p><p class="cl-count">Replied in the comment.</p>`);
+      if (conv.comment.readonly || !hasPassage(rest)) {
+        if (!answer) this.say(rest ? "claude" : "error", rest ? esc(rest) : "Claude sent nothing back");
+        this.say("note", conv.comment.readonly ? "The text has tracked changes, so Claude only replied." : "No change to the text.");
+        return;
+      }
+      reply = rest.replace(/^[\s\S]*?(?=<passage>)/i, "");   // (what it said is in the thread already)
+    }
     const kept = claudeKey.getState(view.state);
     if (this.conv !== conv || !kept) { this.say("error", "The passage was deleted or changed while Claude worked: nothing was changed."); return; }
     const now = kept.starts.map((pos) => view.state.doc.nodeAt(pos));

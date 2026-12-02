@@ -97,3 +97,14 @@ test("no change: no tracked changes", () => {
 test("readReply: the note around the passage", () => {
   assert.deepEqual(readReply("Done.\n<passage><p>A &amp; B</p></passage>\nAlso shorter."), { paras: ["A &amp; B"], note: "Done.\n\nAlso shorter." });
 });
+
+test("a comment's answer: the reply for the thread, and the passage when there is one", async () => {
+  const { commentReply, hasPassage } = await import("../src/claude.js");
+  const both = commentReply("<reply>Done, as asked.</reply>\n<passage><p>x</p></passage>");
+  assert.equal(both.reply, "Done, as asked.");
+  assert.ok(hasPassage(both.rest));
+  const only = commentReply("<reply>It's per generation.</reply>");
+  assert.equal(only.reply, "It's per generation.");
+  assert.ok(!hasPassage(only.rest));
+  assert.deepEqual(commentReply("no tags"), { reply: "", rest: "no tags" });
+});

@@ -207,6 +207,18 @@ export class Comments {
     this.render();
   }
 
+  // Claude's reply in a thread (claudepane.js): by "Claude", marked as Claude's, so it's yours to
+  // delete but not to edit
+  postAs(id, author, text) {
+    const t = this.threads[id];
+    if (!t || !text.trim()) return false;
+    t.thread.push({ id: newMessageId(), author, byClaude: true, date: new Date().toISOString(), text: text.trim() });
+    this.forget();
+    this.app.markDirty();
+    this.render();
+    return true;
+  }
+
   // You, as your messages are known: your name (Preferences) and this prose's own id
   me() {
     if (this.app.me) return this.app.me();
@@ -268,7 +280,7 @@ export class Comments {
   deleteMessage(id, msgId) {
     const t = this.threads[id];
     const m = findMessage(t, msgId);
-    if (!m || !this.mine(m)) return false;
+    if (!m || !(this.mine(m) || m.byClaude)) return false;
     if (t.thread[0] === m) { this.remove(id); return true; }
     const gone = removeMessage(t, msgId);
     if (!gone) return false;
@@ -535,7 +547,9 @@ export class Comments {
       const edit = this.editing.get(id);
       const msgs = t.thread.map((m, k) => {
         const editing = !place.detached && edit && edit.msgId === m.id;
-        const tools = !place.detached && this.mine(m) && !edit ? `<button class="comment-msg-tool comment-msg-edit" data-msg="${esc(m.id)}" title="Edit your comment">Edit</button>${k ? `<button class="comment-msg-tool comment-msg-delete" data-msg="${esc(m.id)}" title="Delete this reply">Delete</button>` : ""}` : "";
+        const tools = !place.detached && this.mine(m) && !edit ? `<button class="comment-msg-tool comment-msg-edit" data-msg="${esc(m.id)}" title="Edit your comment">Edit</button>${k ? `<button class="comment-msg-tool comment-msg-delete" data-msg="${esc(m.id)}" title="Delete this reply">Delete</button>` : ""}`
+          // (Claude's reply: yours to delete, not to edit)
+          : !place.detached && m.byClaude && k && !edit ? `<button class="comment-msg-tool comment-msg-delete" data-msg="${esc(m.id)}" title="Delete Claude's reply">Delete</button>` : "";
         const edited = m.edited ? `<span class="comment-edited" title="Edited ${esc(editedWhen(m.edited))}">edited</span>` : "";
         const box = editing ? `<div class="comment-editing"><textarea class="comment-edit-box" rows="2"></textarea><div class="comment-actions"><button class="edit-cancel">Cancel</button><button class="edit-save">Save</button></div></div>` : "";
         // (under its words: the edited mark on the left, Edit and Delete on the right)
@@ -560,8 +574,10 @@ export class Comments {
         continue;
       }
       card.innerHTML = `${note}${msgs}<textarea class="comment-reply" rows="2" placeholder="${t.thread.length ? "Reply…" : "Add a comment…"}"></textarea>
-        <div class="comment-actions"><button class="post">${t.thread.length ? "Reply" : "Post"}</button>${t.thread.length ? `<button class="resolve">${t.resolved ? "Reopen" : "Resolve"}</button>` : ""}<button class="delete">Delete</button></div>${t.thread.length ? `<button class="comment-hover-reply" tabindex="-1" title="Reply to this comment">Reply</button>` : ""}`;
+        <div class="comment-actions">${t.thread.length && this.app.claude ? `<button class="ask-claude" title="Claude answers this comment: a reply here, and the change it asks for as tracked changes by Claude (⌥⌘K)">Ask Claude</button>` : ""}<button class="post">${t.thread.length ? "Reply" : "Post"}</button>${t.thread.length ? `<button class="resolve">${t.resolved ? "Reopen" : "Resolve"}</button>` : ""}<button class="delete">Delete</button></div>${t.thread.length ? `<button class="comment-hover-reply" tabindex="-1" title="Reply to this comment">Reply</button>` : ""}`;
       const ta = replyBox(card);
+      const askClaude = card.querySelector(".ask-claude");
+      if (askClaude) askClaude.onclick = () => this.app.claude.answerComment(id);
       // (as tall as its words as they're typed: first, so the grey and the underlines below are drawn
       // over it at its new height)
       this.grow.add(ta);

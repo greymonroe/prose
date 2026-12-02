@@ -29,19 +29,24 @@ const fmtNames = (marks) => marks.filter((m) => TAG_OF[m.type.name]).map((m) => 
 // none, or a reason it can't go to Claude
 export function passageOf(state) {
   const { from, to } = state.selection;
+  return passageIn(state, from, to);
+}
+
+// The textblocks from `from` to `to` (a comment's words: claudepane.js answerComment)
+export function passageIn(state, from, to) {
   const blocks = [];
   state.doc.nodesBetween(from, to, (node, pos) => {
     if (node.isTextblock) { blocks.push({ pos, node }); return false; }
     return true;
   });
   if (!blocks.length) {
-    const $f = state.selection.$from;
+    const $f = state.doc.resolve(from);
     for (let d = $f.depth; d > 0; d--) if ($f.node(d).isTextblock) { blocks.push({ pos: $f.before(d), node: $f.node(d) }); break; }
   }
   const usable = blocks.filter((b) => b.node.textContent.trim() || b.node.childCount);
   if (!usable.length) return { error: "Select the text for Claude to work on (or put the cursor in a paragraph)" };
   if (usable.some((b) => hasTracked(b.node))) {
-    return { error: "This passage has tracked changes: accept or reject them first, so Claude works on one version of it" };
+    return { error: "This passage has tracked changes: accept or reject them first, so Claude works on one version of it", tracked: usable };
   }
   return { blocks: usable };
 }
@@ -82,7 +87,14 @@ export function atomNote(node, i) {
   return `⟦${i}⟧ ${kind}${txt ? `: ${txt.slice(0, 80)}` : ""}`;
 }
 
-// 3. Claude's reply: the <p> paragraphs in its <passage>, and what it said around them
+// 3. Claude's reply: its answer for a comment thread (<reply>), if any, and the rest
+export function commentReply(text) {
+  const m = /<reply>([\s\S]*?)<\/reply>/i.exec(text || "");
+  return m ? { reply: m[1].trim(), rest: (text.slice(0, m.index) + text.slice(m.index + m[0].length)).trim() } : { reply: "", rest: text || "" };
+}
+export const hasPassage = (text) => /<passage>[\s\S]*?<\/passage>/i.test(text || "");
+
+// The <p> paragraphs in its <passage>, and what it said around them
 export function readReply(text) {
   const m = /<passage>([\s\S]*?)<\/passage>/i.exec(text || "");
   if (!m) return { error: "Claude didn't send the passage back", note: (text || "").trim() };

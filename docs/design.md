@@ -147,7 +147,9 @@
   original, so kept words keep their marks (comments, links) and the rest is Claude's insertions
   and deletions. A plugin follows the paragraphs' positions; a follow-up replaces Claude's last
   version only while the document still has it. `fake_claude.py` stands in for Claude Code in the
-  tests and the self-test (`PROSE_CLAUDE`).
+  tests and the self-test (`PROSE_CLAUDE`). A comment card's Ask Claude (`answerComment`) sends the
+  thread too, in "comment" mode: the reply's `<reply>` goes in the thread (`comments.postAs`,
+  `byClaude`), and a `<passage>` only when the text should change.
 
 ## 5. Next
 

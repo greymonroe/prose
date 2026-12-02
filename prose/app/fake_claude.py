@@ -2,7 +2,8 @@
 passage from the prompt and sends it back without the word "very" (a follow-up: without "really"
 too), as `claude -p --output-format stream-json` would report it. It keeps the passage in its
 folder by conversation, as Claude Code keeps the conversation. Never used outside the tests.
-A request with "drop the citation" in it: the passage back without its first placeholder."""
+A request with "drop the citation" in it: the passage back without its first placeholder.
+Answering a comment: a <reply>, and the passage without "very" when the comment mentions it."""
 import json
 import os
 import re
@@ -29,7 +30,15 @@ for w in words:
     new = re.sub(rf"(?:<i>)?\b{w}\b(?:</i>)? ", "", new)
 if "drop the citation" in prompt:
     new = re.sub(r" ?⟦1⟧", "", new, count=1)
-if not passage:
+system = args[args.index("--append-system-prompt") + 1] if "--append-system-prompt" in args else ""
+comment = re.search(r"The comment, on the words “[^”]*”:\n- [^:]+: (.*)", prompt)
+if "answering a comment" in system and not resume:
+    # A comment asking about "very": answered and done; any other: answered, the text left
+    if comment and "very" in comment.group(1) and "can't be changed" not in prompt:
+        reply = f"<reply>Took out 'very', as you asked.</reply>\n<passage>\n{new}\n</passage>"
+    else:
+        reply = "<reply>The rates are per site per generation; the text says so already.</reply>"
+elif not passage:
     reply = "There's no passage here to change."
 else:
     reply = f"Took out {' and '.join(repr(w) for w in words)}.\n<passage>\n{new}\n</passage>"

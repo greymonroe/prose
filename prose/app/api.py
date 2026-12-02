@@ -2782,9 +2782,9 @@ docfile.save(doc, sys.argv[1])
         program = claude.find_claude()
         return {"available": bool(program), "program": program or ""}
 
-    def claude_start(self, ctx: dict, request: str, session_id: str | None = None) -> dict:
+    def claude_start(self, ctx: dict, request: str, session_id: str | None = None, mode: str = "edit") -> dict:
         from . import claude
-        run = claude.start(ctx, request, session_id=session_id, model=self.prefs_get().get("claude_model") or "")
+        run = claude.start(ctx, request, session_id=session_id, model=self.prefs_get().get("claude_model") or "", mode=mode)
         self._claude_runs[run.id] = run
         return {"run": run.id}
 

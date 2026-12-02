@@ -5499,6 +5499,41 @@ export async function runSelfTest(app) {
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, tracked: tracked(), text: v.state.doc.textContent, log: pane.querySelector(".cl-log").textContent });
   });
 
+  await check("Claude answers a comment (a stand-in for Claude Code): its card's Ask Claude; the reply in the thread as Claude's (yours to delete), the change it asks for tracked as Claude's; a question answered, the text left", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    await call("selftest_claude", true);
+    const first = v.state.doc.firstChild.type === N.title ? v.state.doc.firstChild.nodeSize : 0;
+    const C = (id) => schema.marks.comment.create({ id });
+    app.rawDispatch(v.state.tr.replaceWith(first, v.state.doc.content.size, [
+      N.paragraph.create(null, [schema.text("Rates are "), schema.text("very", [C("cAsk1")]), schema.text(" variable.")]),
+      N.paragraph.create(null, [schema.text("Rates are "), schema.text("per generation", [C("cAsk2")]), schema.text(" here.")])]));
+    const now = new Date().toISOString();
+    app.comments.threads.cAsk1 = { thread: [{ id: "m1", author: "Ann", date: now, text: "Drop 'very'?" }], resolved: false };
+    app.comments.threads.cAsk2 = { thread: [{ id: "m2", author: "Ann", date: now, text: "Per site too?" }], resolved: false };
+    v.dispatch(v.state.tr.setSelection(TextSelection.create(v.state.doc, first + 12)));
+    app.comments.render();
+    await wait(30);
+    const card = [...document.querySelectorAll(".comment-card")].find((c) => c.dataset.id === "cAsk1");
+    const button = !!card?.querySelector(".ask-claude");
+    const tracked = () => { const out = []; v.state.doc.descendants((n) => { for (const m of n.marks) if (m.type === schema.marks.insertion || m.type === schema.marks.deletion) out.push(`${m.type.name[0]}:${m.attrs.author}:${n.text}`); return true; }); return out; };
+    await app.claude.answerComment("cAsk1");
+    const t1 = app.comments.threads.cAsk1.thread;
+    const answered = t1.length === 2 && t1[1].author === "Claude" && t1[1].byClaude && /Took out 'very'/.test(t1[1].text)
+      && tracked().every((x) => x.startsWith("d:Claude:")) && tracked().map((x) => x.slice(9)).join("") === "very ";
+    const before = v.state.doc;
+    await app.claude.answerComment("cAsk2");
+    const t2 = app.comments.threads.cAsk2.thread;
+    const question = t2.length === 2 && /per site per generation/.test(t2[1].text) && v.state.doc.eq(before)
+      && /No change to the text/.test(document.getElementById("claude").textContent);
+    const deletable = app.comments.deleteMessage("cAsk2", t2[1].id) && app.comments.threads.cAsk2.thread.length === 1;
+    app.run("askClaude");
+    await call("selftest_claude", false);
+    app.dirty = false;
+    const got = { button, answered, question, deletable };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, tracked: tracked(), t1, t2: app.comments.threads.cAsk2.thread });
+  });
+
   await check("Thesaurus: right-click ▸ Synonyms in the word's own form; ⇧F7 pane with meanings, usage in papers and vocabularies", async () => {
     // (the Mac's Oxford thesaurus: on Windows and Linux the thesaurus is Open English WordNet, a download
     // the person agrees to first (wordnet.py; tests/test_wordnet.py), which a fresh self-test hasn't)

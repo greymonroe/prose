@@ -1282,6 +1282,11 @@ Track Changes on doesn't flip tabs.
     your own account. There's nothing else to set up.
   - A follow-up ("shorter still") continues the conversation: Claude's new version replaces its
     last one. **New** starts again with whatever is selected.
+  - **Answer a comment:** a comment card's **Ask Claude** sends Claude the comment's thread and the
+    paragraph(s) it's on. Claude replies in the thread as "Claude" (you can delete its reply, not
+    edit it). When the comment asks for a change, Claude makes it as tracked changes; a question,
+    a decision only you can make, or a citation to add gets an answer and leaves the text alone.
+    Text that already has tracked changes gets a reply only.
   - Claude sees only the passage, the two paragraphs either side, the title and the journal. It
     gets no tools: it can't open files, run anything or search the web.
   - Claude can't add, remove or change citations, cross-references or equations. They reach it as

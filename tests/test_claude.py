@@ -88,3 +88,26 @@ def test_stop(tmp_path, monkeypatch):
     run.stop()
     assert run.state(0, wait=2)["status"] == "stopped"
     run.proc.wait(timeout=5)
+
+
+def test_a_comment_in_the_prompt_and_its_reply_format():
+    ctx = dict(CTX, comment={"on": "very variable", "thread": [{"author": "Ann", "text": "Is 'very' needed?"},
+                                                               {"author": "Grey", "text": "Probably not."}]})
+    p = claude.build_prompt(ctx, "Answer this comment.")
+    assert "The comment, on the words “very variable”:\n- Ann: Is 'very' needed?\n- Grey: Probably not." in p
+    cmd = claude.command("/bin/claude", p, mode="comment")
+    system = cmd[cmd.index("--append-system-prompt") + 1]
+    assert "<reply>" in system and "No <passage> when nothing in the text changes" in system
+    assert "<reply>" not in claude.command("/bin/claude", p)[claude.command("/bin/claude", p).index("--append-system-prompt") + 1]
+    ro = claude.build_prompt(dict(ctx, comment=dict(ctx["comment"], readonly=True)), "x")
+    assert "can't be changed: reply only, no <passage>" in ro
+
+
+def test_a_comment_answered(fake):
+    ctx = dict(CTX, comment={"on": "very", "thread": [{"author": "Ann", "text": "Drop 'very'?"}]})
+    st = finish(claude.start(ctx, "Answer this comment.", mode="comment"))
+    assert st["status"] == "done"
+    assert st["reply"].startswith("<reply>Took out 'very', as you asked.</reply>") and "<p>Rates are variable ⟦1⟧.</p>" in st["reply"]
+    ctx["comment"]["thread"][0]["text"] = "Per generation?"
+    st = finish(claude.start(ctx, "Answer this comment.", mode="comment"))
+    assert "<reply>" in st["reply"] and "<passage>" not in st["reply"]
