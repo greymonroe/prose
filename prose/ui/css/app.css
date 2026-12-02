@@ -682,6 +682,19 @@ dialog.prose-dialog p { margin: 0 0 8px; color: var(--ink); }
 .sf-row { display: flex; gap: 10px; align-items: baseline; padding: 3px 0; border-bottom: 1px solid var(--line-color); }
 .sf-label { flex: 0 0 190px; font-weight: 600; font-size: 12px; }
 .sf-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow: hidden; font-size: 12px; max-height: 4.5em; }
+/* File ▸ Copy Co-author Emails (coauthoremails.js): an author a row, greyed without an address */
+.ce-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--line-color); border-radius: 6px; margin: 8px 0 4px; }
+.ce-row { display: flex; gap: 8px; align-items: baseline; padding: 5px 10px; border-bottom: 1px solid var(--line-color); font-size: 12.5px; white-space: normal; }
+.ce-row:last-child { border-bottom: none; }
+label.ce-row:hover { background: var(--hover); }
+.ce-name { flex: 0 0 38%; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.ce-email { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ce-off .ce-name, .ce-off .ce-email { color: var(--ink-3); font-weight: normal; }
+.ce-off input { opacity: .35; }
+.ce-you { color: var(--ink-2); font-weight: normal; }
+.ce-add { flex: none; font-size: 11.5px; padding: 1px 8px; }
+.ce-text { width: 100%; box-sizing: border-box; font: 12px/1.4 var(--ui); }
+.docinfo .copy-emails-said { margin-left: 6px; }
 .compare-journals table, .figure-fit table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
 .compare-journals th, .compare-journals td, .figure-fit th, .figure-fit td { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line-color); }
 .compare-journals ul { margin: 0; padding-left: 16px; }

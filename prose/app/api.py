@@ -2865,6 +2865,25 @@ docfile.save(doc, sys.argv[1])
             raise PermissionError("only while testing")
         return getattr(self, "_copied", None)
 
+    # File ▸ Copy Co-author Emails ▸ New Email (editor/src/coauthoremails.js)
+    def open_mail(self, url: str) -> bool:
+        """A new email in the person's own mail app: a mailto: address with the co-authors in To and
+        the manuscript's title as the subject, for them to write, attach the manuscript and send.
+        False: it couldn't be opened. The self-test's stays in prose (PROSE_SMOKE: mailed_url)."""
+        from .._labapp import platform
+        if not platform.MAILTO.fullmatch(url or ""):
+            return False
+        if os.environ.get("PROSE_SMOKE"):
+            self._mailed = url
+            return True
+        return platform.open_url(url, mail=True)
+
+    def mailed_url(self) -> str | None:
+        """What open_mail last had to open (the self-test's, PROSE_SMOKE only)."""
+        if not os.environ.get("PROSE_SMOKE"):
+            raise PermissionError("only while testing")
+        return getattr(self, "_mailed", None)
+
     def log_error(self, text: str) -> bool:
         """An error in the editor's page, for the log a problem report takes along."""
         from .. import diagnostics

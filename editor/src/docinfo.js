@@ -2,6 +2,8 @@
 // family name, the affiliations ticked from the list, corresponding, e-mail, ORCID iD), moved by
 // dragging its grip or with ↑ and ↓; the affiliations likewise. The numbers shown are the printed
 // ones (by first appearance, authorblock.js numbering), and follow every change in the dialog.
+// Copy Emails… beside Add Author lists the authors' addresses as typed here, to copy or start an
+// email with (coauthoremails.js).
 
 import { numbering, affIds, moved } from "./authorblock.js";
 
@@ -23,6 +25,7 @@ export function authorsHTML(meta) {
   const cards = (authors.length ? authors : [{}]).map((a, i) => card(a, authors.length ? String(i) : "", affIds(a).map((id) => keyOf.get(id)).filter(Boolean)));
   return `<h3>Authors</h3><p class="hint">In the order they’re printed: drag ⠿ or use ↑ ↓ to move one. Affiliation numbers follow the order the affiliations first appear.</p>
     <div class="authors">${cards.join("")}</div><button type="button" class="add-author">Add Author</button>
+    <button type="button" class="copy-emails" title="The authors' email addresses, to copy into your mail app or start a new email with">Copy Emails…</button> <span class="hint copy-emails-said" role="status"></span>
     <h3>Affiliations</h3><div class="affils">${(affs.length ? affs : [{}]).map((f, k) => affRow(f, affs.length ? `a${k}` : undefined)).join("")}</div><button type="button" class="add-affil">Add Affiliation</button>`;
 }
 
@@ -155,11 +158,24 @@ export function focusAuthors(body, focus = {}) {
     if (r) el = r.querySelector(".name");
   }
   if (!el) return false;
+  show(el);
+  return true;
+}
+
+// A field shown: its card or row flashed, scrolled to, the field focused
+function show(el) {
   const item = el.closest(".author-card, .affil");
   item.classList.add("flash");
   setTimeout(() => item.classList.remove("flash"), 1600);
   el.scrollIntoView({ block: "center" });
   el.focus();
   el.select?.();
-  return true;
 }
+
+// The authors as typed in the dialog now, each with its card: [{given, family, email, card}]
+// (Copy Emails…: coauthoremails.js)
+export const cardAuthors = (body) => [...body.querySelectorAll(".authors .author-card")].map((card) => ({
+  given: card.querySelector(".given").value.trim(), family: card.querySelector(".family").value.trim(), email: card.querySelector(".email").value.trim(), card }));
+
+// An author's email box shown (Copy Emails… ▸ Add in Document Info, with the dialog open already)
+export const focusEmail = (card) => { if (card && card.isConnected) show(card.querySelector(".email")); };

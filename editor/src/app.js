@@ -95,6 +95,7 @@ import { typedAuthorsPlugin } from "./typedauthors.js";
 import { authorBlockPlugin, authorBlocks, authorsInText, findBlock, blockStyle, rowsOfMeta, COAUTHOR_LABEL } from "./authorblock.js";
 import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
+import { coauthorEmails, emailsButton } from "./coauthoremails.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
 import { MiniBar } from "./minibar.js";
@@ -984,6 +985,7 @@ export class App {
       find: () => this.openFind(), replace: () => this.openFind(true), findNext: () => this.findAgain(false), findPrevious: () => this.findAgain(true),
       statements: () => resubmit.statementsDialog(this), writeStatements: () => resubmit.writeStatementsNow(this),
       submissionForm: () => resubmit.submissionForm(this), compareJournals: () => resubmit.compareJournalsDialog(this),
+      coauthorEmails: () => coauthorEmails(this),
       moveItems: () => resubmit.moveItems(this), figureFit: () => resubmit.figureFit(this),
       docInfo: () => this.documentInfo(), toggleSubmission: () => this.toggleSubmission(), journal: () => this.switchJournal(),
       findJournal: () => findJournal(this).then((k) => k && this.changeJournal(k)),
@@ -6824,6 +6826,7 @@ export class App {
       ${authorsInText(this.journal()) ? `<p class="hint">${esc(this.journal().name)} prints the authors under the title, made from these: the block there follows every change here.</p>` : ""}
       <p class="hint">The title and abstract are typed in the document itself (Home ▸ Title, Insert ▸ Abstract).</p>`;
     attachAuthors(body);
+    emailsButton(this, body);   // (Copy Emails…, beside Add Author: coauthoremails.js)
     // (the Short title's words and characters as it's typed, counted as the title is, against the
     // journal's limit: "6 words · 37 of 50 characters", the part over it red: shorttitle.js)
     const shortIn = body.querySelector(".short-title"), count = body.querySelector(".short-count");
@@ -7886,6 +7889,7 @@ export class App {
         // (the versions kept before History: only while it's off)
         ...(this.historyOn() ? [] : [{ title: "Name This Version…", action: "nameThisVersion" }, { title: "Browse Versions…", action: "browseVersions" }]), "-",
         { title: "Cover Letter…", action: "coverLetter" }, { title: "Your Details…", action: "yourDetails" },
+        { title: "Copy Co-author Emails…", action: "coauthorEmails" },
         { title: "Recover Unsaved Changes…", action: "recover" }, "-",
         { title: "Print Preview", action: "printPreview", keys: "⌥⌘P" }, { title: "Export as PDF…", action: "exportPdf", keys: "⌘P" }, { title: "Export as Word…", action: "exportWord" },
         { title: "Export LaTeX for Journal…", action: "exportLatex" }, { title: "Export References…", action: "exportReferenceFile" }, "-",

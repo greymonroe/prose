@@ -987,6 +987,18 @@ Track Changes on doesn't flip tabs.
     Setup…, which walks through making one), File ▸ Send to Google Docs uploads it as a Google Doc and
     opens it in your browser to share, and Bring Back from Google Docs fetches it and combines it.
     prose asks Google only for the files it puts in your Drive.
+  - **File ▸ Copy Co-author Emails…:** every author in Document Info, in order, each ticked, with
+    their email. **Copy** puts the ticked ones on the clipboard as
+    `Jane Doe <jane@uni.edu>, John Roe <john@uni.edu>` (a name with a comma in quotes), ready to
+    paste into To in your mail app.
+    **New Email** opens a new email in your own mail app (Mail, Outlook or whichever your computer
+    uses) to them, with the manuscript's title as the subject: attach the manuscript there and
+    write. Untick anyone to leave them out. You start unticked (prose knows you by the email or name
+    in File ▸ Your Details); an author with no email is greyed, with **Add in Document Info**, which
+    opens Document Info at their email box and then the list again; an address two authors share is
+    listed once. Document Info has the same list under **Copy Emails…**, beside Add Author, made
+    from the authors as typed there. Authors typed under the title, with none in Document Info,
+    have no emails to copy: prose says so and offers Document Info, the typed authors filled in.
   - **Review ▸ Annotated PDF…:** a co-author's notes on a PDF of the document (made in Preview,
     Acrobat or on an iPad) brought in, all theirs (their name and date): sticky notes, highlights
     with a note and text boxes as comments (replies in the thread); strike-throughs as deletions,
