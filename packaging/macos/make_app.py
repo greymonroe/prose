@@ -36,7 +36,7 @@ assert len(LEGACY_DOCUMENT_TYPES) == len(DOC_EXTS) - 1, "a Mac type for each old
 DOCUMENT_TYPES = list(zip([DOCUMENT_TYPE, *LEGACY_DOCUMENT_TYPES], [ext.lstrip(".") for ext in DOC_EXTS]))
 
 
-from prose.icon import draw_icon  # noqa: E402 (the keyboard keys, light; prose/icon.py has the dark one too)
+from prose.icon import draw_icon  # noqa: E402 (the art on its tile, light; prose/icon.py has the dark one and the plain art too)
 
 
 SPEC = packaging.AppSpec(

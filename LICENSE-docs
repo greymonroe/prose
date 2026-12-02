@@ -1,7 +1,7 @@
 prose's documentation is licensed under the Creative Commons Attribution 4.0 International License
 (CC BY 4.0): README.md and everything in docs/. The code is under the MIT License
 (LICENSE). Parts that come from others (the editor's libraries, the math fonts, the citation styles,
-the journals' templates) are listed, with their own notices, in THIRD_PARTY_NOTICES.md.
+the journals' templates, and the app icon, docs/images/icon.png, by Kehan Zhao) are listed, with their own notices, in THIRD_PARTY_NOTICES.md.
 
 Copyright (c) 2026 Matthew Davis
 

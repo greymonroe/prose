@@ -16,8 +16,8 @@
     {
       "layers": [
         {
-          "image-name": "key.png",
-          "name": "key",
+          "image-name": "art.png",
+          "name": "art",
           "glass": false
         }
       ],

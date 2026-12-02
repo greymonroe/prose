@@ -11,12 +11,17 @@ comes from the Mac script (packaging/macos/make_app.py: SPEC).
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "macos"))
 from make_app import SPEC, packaging  # noqa: E402  (the same name, types and icon as the Mac app)
+from prose.icon import draw_plain  # noqa: E402
+
+# (Linux shows the icon's art on its own, as the artist made it: no Mac tile)
+SPEC = dataclasses.replace(SPEC, draw_icon=draw_plain)
 
 MIME = SPEC.mime
 

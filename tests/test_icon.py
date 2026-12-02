@@ -1,6 +1,6 @@
-"""prose's icon (prose/icon.py): one keyboard key with paper and a pencil, in a light and a dark
-appearance, drawn bolder at small sizes; the installers' icon and, on a Mac, the Dock icon that
-follows the system."""
+"""prose's icon (prose/icon.py): Kehan Zhao's art, a stack of pages with a pencil, on a rounded tile
+in a light and a dark appearance on a Mac, and on its own ("plain") on Windows and Linux; the
+installers' icon and, on a Mac, the Dock icon that follows the system."""
 import os
 import sys
 
@@ -8,26 +8,50 @@ import pytest
 
 from prose import icon
 
+GREEN = (0, 158, 115)   # (the front page, in the art)
+
 
 def test_the_icon_has_a_light_and_a_dark_appearance():
     light, dark = icon.draw_icon(256), icon.draw_icon(256, "dark")
     assert light.size == dark.size == (256, 256) and light.getpixel((0, 0))[3] == 0   # (clear corners)
-    tile = (128, 40)                                    # (the tile, above the key)
+    tile = (128, 40)                                    # (the tile, above the art)
     assert sum(light.getpixel(tile)[:3]) > 720 and sum(dark.getpixel(tile)[:3]) < 230
-    key = (79, 154)                                     # (the key's top, left of the paper: the same putty in both)
-    assert light.getpixel(key)[:3] == dark.getpixel(key)[:3] and 600 < sum(light.getpixel(key)[:3]) < 700
-    # The key stands off the light tile: the tile is paler than it is
-    assert sum(light.getpixel(tile)[:3]) - sum(light.getpixel(key)[:3]) > 60
+    page = (128, 140)                                   # (the front page: the same green in both)
+    assert light.getpixel(page)[:3] == dark.getpixel(page)[:3] == GREEN
     assert icon.png(64, "dark")[:8] == b"\x89PNG\r\n\x1a\n"
 
 
-def test_small_sizes_are_drawn_bolder():
-    big, small = icon.draw_icon(64), icon.draw_icon(32)
-    assert small.size == (32, 32) and big.size == (64, 64)
-    # (the key's putty top and the paper's white both still show at 32 px)
-    assert 600 < sum(small.getpixel((10, 19))[:3]) < 700
-    assert max(sum(small.getpixel((x, y))[:3]) for x in range(12, 20) for y in range(8, 14)) > 735
-    for name in ("prose-light.png", "prose-dark.png", "prose-key-light.png", "prose-key-dark.png"):
+def test_the_gaps_in_the_art_show_the_tile():
+    """The art's gaps between the pages are clear, so each tile shows through them: paper white in
+    light, the dark slate in dark."""
+    from PIL import Image
+    with Image.open(os.path.join(icon.ICONS, "prose-art.png")) as art:
+        assert art.size == (1024, 1024) and art.getpixel((300, 500))[3] == 0   # (between the blue and green pages)
+    light, dark = icon.draw_icon(1024), icon.draw_icon(1024, "dark")
+    gap = (512 + round((300 - 531) * 0.6 * 1024 / 890), 512 + round((500 - 533) * 0.6 * 1024 / 890))
+    assert light.getpixel(gap)[:3] == light.getpixel((512, 140))[:3]
+    assert dark.getpixel(gap)[:3] == dark.getpixel((512, 140))[:3]
+
+
+def test_windows_and_linux_get_the_art_on_its_own():
+    plain = icon.draw_plain(256)
+    assert plain.size == (256, 256) and plain.getpixel((128, 40))[3] == 0   # (no tile behind it)
+    assert plain.getpixel((128, 128))[:3] == GREEN
+    for name in ("prose-light.png", "prose-dark.png", "prose-art.png"):
+        assert os.path.isfile(os.path.join(icon.ICONS, name))
+
+
+def test_small_sizes_show_the_art_bigger_on_the_tile():
+    """Below 48 px the art fills about nine tenths of the tile (0.74 of the canvas, not 0.6), so it
+    still reads in Finder's list view."""
+    def art_width(im):
+        tile = im.getpixel((im.width // 2, round(im.height * 0.12)))[:3]   # (the tile above the art)
+        cols = [x for x in range(im.width) for y in range(im.height)
+                if im.getpixel((x, y))[3] > 200 and sum(abs(a - b) for a, b in zip(im.getpixel((x, y))[:3], tile)) > 120]
+        return (max(cols) - min(cols) + 1) / im.width
+    assert 0.55 < art_width(icon.draw_icon(64)) < 0.65
+    assert 0.68 < art_width(icon.draw_icon(32)) < 0.8 and 0.68 < art_width(icon.draw_icon(32, "dark")) < 0.8
+    for name in ("prose-small-light.png", "prose-small-dark.png"):
         assert os.path.isfile(os.path.join(icon.ICONS, name))
 
 

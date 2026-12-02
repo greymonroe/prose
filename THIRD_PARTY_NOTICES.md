@@ -4,6 +4,7 @@ prose's code is under the MIT License ([LICENSE](LICENSE)) and its documentation
 ([LICENSE-docs](LICENSE-docs)). These parts come from others, and are used under their notices
 below.
 
+- [The app icon](#the-app-icon) (in `prose/ui/icons`, `packaging/macos` and `docs/images/icon.png`)
 - [The editor's libraries](#the-editors-libraries) (in `prose/ui/js/editor.js`)
 - [Harper](#harper) (grammar as you write, in `prose/ui/harper`)
 - [The math fonts](#the-math-fonts) (in `prose/ui/mathlive/fonts`)
@@ -11,6 +12,15 @@ below.
 - [The journals' templates](#the-journals-templates) (in `prose/templates`)
 - [Downloaded when asked](#downloaded-when-asked) (not part of prose)
 - [Software prose uses](#software-prose-uses) (installed separately)
+
+## The app icon
+
+App icon by Kehan Zhao, used with permission. All rights reserved by the artist.
+
+The art (a stack of pages with a pencil, `prose/ui/icons/prose-art.png`) was made for prose, and so
+are the pictures made from it: `prose/ui/icons/prose-light.png` and `prose-dark.png`,
+`packaging/macos/prose.icon` and `Assets.car`, and `docs/images/icon.png`. They aren't covered by
+prose's MIT or CC BY 4.0 licenses: to use the icon for anything other than prose, ask the artist.
 
 ## The editor's libraries
 
