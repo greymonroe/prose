@@ -389,6 +389,23 @@ export async function scene(app, which) {
     app.inputAt = { kind: "click", t: performance.now() };
     const sel = kind === N.table_cell ? TextSelection.create(v.state.doc, pos + 2) : NodeSelection.create(v.state.doc, pos);
     v.dispatch(v.state.tr.setSelection(sel).setMeta("pointer", true).scrollIntoView());
+  } else if (which === "package" || which === "package-customise") {
+    // File ▸ Submission Package…: its summary (a choice kept from before, its files marked changed), and
+    // Customise, each choice beside the journal's rule
+    app.setJournal("genome_research");
+    const t = (x) => schema.text(x);
+    const info = await call("selftest_figure", app.docId);
+    const fig = (id, text) => N.figure.create({ id, asset: info.asset, width: info.width, height: info.height, cropTop: info.crop_top || 0, cropBottom: info.crop_bottom || 0, autocrop: true }, N.figcaption.create(null, t(text)));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area in sunflower")), N.heading.create({ level: 1 }, t("Results")),
+      N.paragraph.create(null, [t("Leaves curl ("), N.xref.create({ target: "sfig-shot11" }), t(").")]), fig("fig-shot10", "Leaf area by tree."),
+      N.supplement.create(null, [N.heading.create({ level: 1 }, t("Methods in full")), N.paragraph.create(null, t("Reads were aligned.")),
+        ...[1, 2, 3, 4, 5].map((n) => fig(`sfig-shot1${n}`, `Supplementary figure ${n}.`))])]));
+    app.settings.package = { genome_research: { first: { supp_figures: "legends" } } };
+    app.submissionPackage();   // (not waited for: the picture is of the dialog)
+    for (let i = 0; i < 80 && !document.querySelector("dialog[open] .package"); i++) await new Promise((r) => setTimeout(r, 50));
+    const dlg = document.querySelector("dialog[open]");
+    if (dlg && which === "package-customise") dlg.querySelector(".pk-toggle").click();
+    for (let i = 0; i < 80 && dlg && dlg.querySelector(".pk-files .pk-wait"); i++) await new Promise((r) => setTimeout(r, 50));
   } else if (which.startsWith("supplement")) {
     // The Supplementary Information: a note, a figure and a data file, referred to from the main text
     // (supplement-nature: Nature's Extended Data; supplement-plos: PLOS's S1 Fig)
@@ -6580,6 +6597,104 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { placeholder, noAuthors, summary, fixed, ticked: ticked === "pdf", warned, made };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, before, ticked, notes });
+  });
+
+  await check("The Submission Package opens on what the journal asks for and the files it will make; Customise shows each choice beside the journal’s rule; supplementary figures as files of their own (only their legends in the supplement), marked (changed), kept with the document, made from its own supplement and from a linked one; Back to the journal’s rules", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    app.setJournal("genome_research");
+    const info = await call("selftest_figure", app.docId);
+    const t = (x) => schema.text(x);
+    const fig = (id, text) => N.figure.create({ id, asset: info.asset, width: info.width, height: info.height, cropTop: info.crop_top || 0, cropBottom: info.crop_bottom || 0, autocrop: true }, N.figcaption.create(null, t(text)));
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area")), N.heading.create({ level: 1 }, t("Results")),
+      N.paragraph.create(null, [t("Leaves curl ("), N.xref.create({ target: "sfig-pk0001" }), t(").")]), fig("fig-pk0000", "The main figure."),
+      N.supplement.create(null, [N.heading.create({ level: 1 }, t("Methods in full")), N.paragraph.create(null, t("Reads were aligned.")),
+        fig("sfig-pk0001", "First supplementary."), fig("sfig-pk0002", "Second supplementary.")])]));
+    await wait(300);
+    const until = async (fn, ms = 6000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await wait(50); } return !!fn(); };
+    const listed = (dlg) => [...dlg.querySelectorAll(".pk-files li")].map((li) => li.textContent.replace(/\s+/g, " ").trim());
+    const make = async (dlg) => {
+      dlg.querySelector(".dialog-buttons button.primary").click();
+      let panel = null;
+      for (let i = 0; i < 600 && !(panel && (panel.classList.contains("done") || panel.classList.contains("failed"))); i++) { await wait(100); panel = document.querySelector("dialog.export-panel"); }
+      const done = !!panel && panel.classList.contains("done");
+      if (panel) (panel.querySelector(".export-ok") || panel.querySelector("button"))?.click();
+      return done;
+    };
+    const r = {};
+    // The summary: Genome Research's first submission in words, its author pages, the files
+    const folder = `${await call("selftest_dir")}/package-choices-${Date.now()}`;
+    app.packageFolder = folder;
+    let making = app.submissionPackage();
+    let dlg = await settleDialog();
+    r.asks = !!dlg && dlg.querySelector(".pk-asks-head").textContent === "Genome Research asks for (first submission)"
+      && [...dlg.querySelectorAll(".pk-asks li")].some((li) => li.textContent.startsWith("The manuscript as a PDF"))
+      && !dlg.querySelector(".pk-custom").offsetParent;
+    r.link = !!dlg && /^https:\/\/genome\.cshlp\.org\//.test(dlg.querySelector(".pk-guide")?.dataset.url || "");
+    await until(() => dlg && !dlg.querySelector(".pk-files .pk-wait"));
+    r.files = dlg && listed(dlg).join(" | ") === "Manuscript.pdf | Supplemental Material.pdf | Read me.txt";
+    // Customise: each choice beside Genome Research's rule; supplementary figures as files, only their legends left
+    const toggle = dlg && dlg.querySelector(".pk-toggle");
+    toggle?.click();
+    const row = (key) => dlg.querySelector(`.pk-row[data-key=${key}]`);
+    r.customise = !!dlg && !!dlg.querySelector(".pk-custom").offsetParent && toggle.textContent === "Back"
+      && row("figures").querySelector(".pk-asks-for").textContent === "Genome Research asks: in the manuscript"
+      && row("supp_figures").querySelector(".pk-asks-for").textContent === "Genome Research doesn’t say"
+      && !row("naming").offsetParent && !row("pdf_embedded").offsetParent && !!row("supp_figures").offsetParent;
+    if (dlg) {
+      const box = row("supp_figures").querySelector(".pk-sfig-files");
+      box.checked = true;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+      const legends = row("supp_figures").querySelector("input[value=legends]");
+      legends.checked = true;
+      legends.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    r.changedRow = !!dlg && row("supp_figures").querySelector(".pk-changed") !== null && !!row("supp_naming").offsetParent
+      && row("supp_naming").querySelector(".pk-example").textContent === "Fig S1, Fig S2…";
+    // Back to the journal's rules, then the choice again
+    dlg?.querySelector(".pk-reset").click();
+    r.reset = !!dlg && !row("supp_figures").querySelector(".pk-sfig-files").checked && !dlg.querySelector(".pk-custom .pk-changed");
+    if (dlg) {
+      const box = row("supp_figures").querySelector(".pk-sfig-files");
+      box.checked = true;
+      box.dispatchEvent(new Event("change", { bubbles: true }));
+      const legends = row("supp_figures").querySelector("input[value=legends]");
+      legends.checked = true;
+      legends.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    toggle?.click();
+    r.summaryAgain = !!dlg && toggle.textContent === "Customise… (1 changed)";
+    await until(() => dlg && listed(dlg).includes("Fig S1.pdf (changed)"));
+    r.listed = dlg && listed(dlg).join(" | ") === "Manuscript.pdf | Supplemental Material.pdf (changed) | Fig S1.pdf (changed) | Fig S2.pdf (changed) | Read me.txt";
+    r.made = !!dlg && await make(dlg);
+    await making;
+    const names = await call("selftest_list", folder);
+    r.folder = ["Fig S1.pdf", "Fig S2.pdf", "Manuscript.pdf", "Read me.txt", "Supplemental Material.pdf"].every((n) => names.includes(n));
+    const readme = await call("selftest_text", `${folder}/Read me.txt`);
+    r.readme = readme.includes("Fig S1.pdf: Supplemental Figure S1 (its legend is in the Supplemental Material)") && readme.includes("Chosen in place of Genome Research’s rules")
+      && readme.includes("- Supplementary figures: as files of their own (only their legends in the Supplemental Material file) (Genome Research doesn’t say)");
+    // Kept with the document; the dialog opens with it again
+    r.kept = ((app.settings.package || {}).genome_research || {}).first?.supp_figures === "legends" && app.dirty;
+    // The supplement in a file of its own, linked: its figures split from it all the same
+    await ensureSaved("package-choices");
+    await app.supplementToOwnFile(`${dir}/package-choices – Supplemental Material.prose`);
+    await wait(200);
+    const folder2 = `${folder}-linked`;
+    app.packageFolder = folder2;
+    making = app.submissionPackage();
+    dlg = await settleDialog();
+    await until(() => dlg && !dlg.querySelector(".pk-files .pk-wait"));
+    r.linkedListed = !!supplementOf(v.state.doc)?.linked && dlg && listed(dlg).includes("Fig S2.pdf (changed)");
+    r.linkedMade = !!dlg && await make(dlg);
+    await making;
+    const names2 = await call("selftest_list", folder2);
+    r.linkedFolder = ["Fig S1.pdf", "Fig S2.pdf", "Supplemental Material.pdf"].every((n) => names2.includes(n));
+    app.packageFolder = null;
+    app.setJournal("nature");
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    return Object.values(r).every(Boolean) || JSON.stringify({ ...r, list: dlg ? listed(dlg) : null, names, names2, readme: readme.slice(0, 600) });
   });
 
   await check("A blank prose’s way in; the Contents lists toggle in and out; a PDF’s pages chosen, each a figure, and Choose Page…; files dropped placed or opened; the references under References and in the pane; Print Preview", async () => {

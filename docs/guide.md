@@ -1388,7 +1388,27 @@ Track Changes on doesn't flip tabs.
   check, asks whether it's a first submission or a revision, and makes a folder beside the
   document with the files that journal's submission system asks for. Figures from mosaic without
   the journal's panel labels get them first (ticked; mosaic makes the copies beside your files). Its formats and settings come
-  from each journal's submission rules (looked up 2026-11-13). The folder has:
+  from each journal's submission rules (looked up 2026-11-13).
+  - The dialog opens on a summary: what the journal asks for at that stage, in a few sentences
+    (with a link to its author pages), and **Will make**, the names of the files the package will
+    write, in order.
+  - **Customise…** shows every choice: the manuscript's formats, line numbers and double spacing,
+    figures in it or as files of their own (PDF or TIFF, resolution, file names such as Fig1 or
+    Smith_Fig1), tables in the text or at the end, the Supplementary Information (one file or each
+    item its own, PDF or Word, long tables as spreadsheets), Extended Data figures, the marked-up
+    copies, the blinded manuscript, the cover letter and the data files. Each starts as the journal
+    asks, with what it asks written beside it. A choice that differs is marked **(changed)**, here
+    and beside the files it affects in Will make; **Back to <journal>'s rules** puts every choice
+    back.
+  - **Supplementary figures as files of their own**, for any journal, from the supplement at the
+    end of the document or from its own linked file: tick it in Customise, then keep them in the
+    Supplementary Information file too, or leave only their legends there, each where its figure
+    was. Journals that take each supplementary item as a file of its own (PLOS, GSA, The Plant
+    Journal) already do this.
+  - Your choices are kept with the document, for each journal and stage; another journal starts
+    from its own rules. The Read me lists what was chosen in place of the journal's rules.
+
+  The folder has:
   - the manuscript in the formats chosen (pre-ticked from the journal's preference): changes
     accepted, comments left out, lines numbered and double-spaced;
   - its figures in it, as files of their own (vector PDFs, or TIFFs for PLOS Genetics, The Plant

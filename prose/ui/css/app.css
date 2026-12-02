@@ -1063,6 +1063,30 @@ body.show-check #check { display: flex; flex-direction: column; }
 .package .pk-blind { margin-top: 10px; line-height: 1.35; }
 .package .pk-what { color: var(--ink-2); line-height: 1.4; margin: 12px 0 0; }
 .package .pk-no { color: var(--ink-2); opacity: .8; font-size: 11px; }
+/* (the summary: what the journal asks for, the files it will make; Customise: every choice beside what the journal asks) */
+.package [hidden] { display: none !important; }   /* (a choice that doesn't matter here: its row's own display mustn't show it) */
+.package .pk-stage { display: flex; gap: 16px; margin: 4px 0 0; }
+.package .pk-asks { margin: 0; padding-left: 18px; line-height: 1.4; }
+.package .pk-asks li { margin: 2px 0; }
+.package .pk-unsure { color: var(--warn); margin: 6px 0 0; line-height: 1.4; }
+.package .pk-guide-line { margin: 6px 0 0; }
+.package .pk-relabel { display: flex; gap: 6px; align-items: flex-start; margin: 10px 0 0; line-height: 1.35; }
+.package .pk-files { margin: 0; padding: 6px 10px; list-style: none; max-height: 180px; overflow-y: auto; border: 1px solid var(--line-color); border-radius: 6px; font-size: 12.5px; line-height: 1.55; }
+.package .pk-files .pk-wait, .package .pk-count { color: var(--ink-2); }
+.package .pk-changed { color: var(--accent-strong); font-weight: 600; font-size: 11.5px; white-space: nowrap; }
+.package .pk-missing { color: var(--ink-2); font-size: 12px; margin: 6px 0 0; line-height: 1.4; }
+.package .pk-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 4px 14px; align-items: baseline; padding: 4px 0; }
+.package .pk-ctl { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.package .pk-label { color: var(--ink-2); font-size: 12px; flex: 0 0 100%; }
+.package .pk-choices, .package .pk-sformats, .package .pk-sub { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.package .pk-sub { padding-left: 22px; flex: 0 0 100%; }
+.package .pk-ctl input.pk-pattern { width: 170px; padding: 3px 6px; }
+.package .pk-example { color: var(--ink-2); font-size: 11.5px; }
+.package .pk-asks-for { color: var(--ink-2); font-size: 11.5px; line-height: 1.35; }
+.package .pk-row.changed .pk-asks-for { color: var(--ink); }
+.package .pk-note { color: var(--ink-2); font-size: 12px; }
+.package .pk-reset-line { margin: 14px 0 0; }
+.package-dialog .dialog-buttons .pk-toggle { order: -1; margin-right: auto; }
 
 /* 30. Highlighter and font colour (colors.js): the ribbon's split buttons and the palette */
 .ribbon-split { display: inline-flex; align-items: stretch; }
