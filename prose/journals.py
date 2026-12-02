@@ -376,6 +376,20 @@ def submission_rules(key: str, own: dict | None = None) -> dict:
     return out
 
 
+def author_page(sources: list | None) -> str | None:
+    """A journal's author guidelines page, which the Submission Package links to: of its journal
+    file's sources, the one that reads most as its author or submission guidelines (not an archived
+    copy, a template, a policy page or the supplement's own page), else None."""
+    def score(s: dict) -> int:
+        url = str(s.get("url") or "").lower()
+        if not url.startswith("http") or any(w in url for w in ("web.archive.org", "overleaf.com", "polic", "ethic", "artificial", "/ai-")):
+            return -1
+        return (2 if "author" in url else 0) + (2 if any(w in url for w in ("guideline", "instruction", "guide", "gta", "ifora")) else 0) \
+            + (1 if "submi" in url else 0) - (1 if "supplement" in url else 0)
+    best = max(sources or [], key=score, default=None)
+    return best["url"] if best and score(best) > 0 else None
+
+
 def _plural(label: str) -> str:
     return label[:-1] + "s." if label.endswith(".") else label + "s"
 
@@ -544,6 +558,7 @@ def _build_house(key: str) -> dict:
         "label": h.get("label", "Figure"), "bar": bool(h.get("bar")), "manuscript_font": h.get("manuscript_font"), "class_font": None,
         "figure_refs": refs, "legends": legends, "structure": h.get("structure"),
         "submission": submission_rules(key, h.get("submission")), "supplement": supplement_spec(key, h.get("supplement")),
+        "author_url": author_page(h.get("sources")),
         "house_style": house_style(h.get("house_style_of", ""), h.get("house_style")),
         "abbreviations": {**ABBREVIATIONS.get(h.get("house_style_of", ""), {}), **h.get("abbreviations", {})},
         "table_notes": table_notes(h.get("house_style_of", ""), h.get("table_notes")),
@@ -612,6 +627,7 @@ def _build(key: str) -> dict:
         "figure_max_width_mm": mosaic.get("max_width_mm"), "figure_fit_mm": None,
         "label": label, "bar": bar, "figure_refs": refs, "legends": legends, "structure": STRUCTURE.get(key),
         "submission": submission_rules(key), "supplement": supplement_spec(key), "house_style": house_style(key),
+        "author_url": author_page((FILES.get(key) or {}).get("sources")),
         "abbreviations": ABBREVIATIONS.get(key, {}), "table_notes": table_notes(key), "letter": False, "cover_letter": cover_letter(key),
         "csl": os.path.join(HERE, "templates", "csl", FILES[key]["references"]["file"]),
         "latex": os.path.join(HERE, "templates", key),
@@ -866,4 +882,4 @@ def public() -> dict:
     lib = ("library", "library_version", "verified")   # (a journal from the library: its badge)
     return {k: {**{f: v[f] for f in keep}, **{f: v.get(f) for f in more}, **{f: v[f] for f in lib if f in v}, "latex": has_latex(k), "latex_provisional": latex_provisional(k),
                 "starter": bool(v["starter"]), "word_limits": LIMITS.get(k), "mosaic_name": mosaic_name(k), "statements": statement_forms(k),
-                "citation_format": citation_format(v.get("csl"))} for k, v in JOURNALS.items()}
+                "citation_format": citation_format(v.get("csl")), "author_url": v.get("author_url")} for k, v in JOURNALS.items()}

@@ -206,6 +206,8 @@ def _spec(j: dict, m: dict, d: str, group: str) -> dict:
             spec[k] = _files.strip_evidence(j[k])
     if (j.get("word") or {}).get("layout"):
         spec["word_layout"] = j["word"]["layout"]
+    if j.get("sources"):
+        spec["sources"] = j["sources"]   # (its author pages, for the Submission Package's link: journals.author_page)
     spec.update({"_folder": d, "_csl": csl if os.path.isfile(csl) else None,
                  "_limits": m["limits"], "_limits_full": _files.strip_evidence(j.get("limits")), "_manuscript": m})
     return spec

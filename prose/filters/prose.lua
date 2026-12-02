@@ -1761,6 +1761,22 @@ local function legends_at_end(doc, figures_too, tables_too)
   return doc
 end
 
+-- A supplement whose figures go as files of their own with only their legends left in it
+-- (prose-figures=legends: the Submission Package's choice): each figure's picture taken out, its
+-- legend left where the figure was, numbered as the journal numbers it
+local function legends_in_place(doc)
+  return doc:walk({
+    Figure = function(f)
+      if f.classes:includes("prose-again") then return {} end
+      local out = pandoc.Blocks({})
+      for _, b in ipairs(number_caption(pandoc.Blocks(f.caption.long), f.identifier)) do
+        out:insert(b.t == "Plain" and pandoc.Para(b.content) or b)
+      end
+      return out
+    end,
+  })
+end
+
 -- A journal that asks for each figure's alt text under its legend (Horticulture Research:
 -- prose-alt-caption): "Alt text: …" ends the legend, on a line of its own (in LaTeX's \caption, which
 -- can't hold a line break safely, after a space)
@@ -2401,7 +2417,7 @@ function Pandoc(doc)
   collect(doc)
   doc = style_legends(doc)
   if is_word then collect_toc(doc) end
-  if repeat_figures and not is_word and meta_text(doc, "prose-figures") ~= "separate" then doc = add_repeats(doc) end
+  if repeat_figures and not is_word and not meta_text(doc, "prose-figures") then doc = add_repeats(doc) end
   doc = doc:walk({ BulletList = drop_deleted_items, OrderedList = drop_deleted_items })
   -- (cross-references first: each chapter's citations are then formatted on their own)
   doc = doc:walk({ Para = block_refs, Plain = block_refs, Header = block_refs })
@@ -2411,6 +2427,7 @@ function Pandoc(doc)
   if thesis then doc = thesis_front(doc) end
   local separate = meta_text(doc, "prose-figures") == "separate"
   if separate or meta_text(doc, "prose-tables") == "end" then doc = legends_at_end(doc, separate, meta_text(doc, "prose-tables") == "end") end
+  if meta_text(doc, "prose-figures") == "legends" then doc = legends_in_place(doc) end
   -- (two columns, section 9: each figure and table marked with where it is, then each part set)
   COLS = (part ~= "supplement" and not thesis) and read_columns(doc.meta) or nil
   local two = COLS ~= nil and mark_columns(doc)
