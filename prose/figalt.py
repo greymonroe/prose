@@ -7,7 +7,8 @@ puts it in the figure's alt text, unless you've written your own). Where it's re
 - the PDF's own Subject, which mosaic fills in: a one-page figure's description, or a line
   "Page name: text" for each page described, matched to the PDF's pages when every page has one, or
   by a page's own name ("Page 3");
-- an SVG's <desc> (mosaic writes role="img", <title> and <desc>).
+- an SVG's <desc> (mosaic writes role="img", <title> and <desc>);
+- a mosaic document placed as a figure itself (mosaicdocs.py): `mosaic info` of it.
 
 Each file is read again only when it changes."""
 from __future__ import annotations
@@ -110,6 +111,8 @@ def alt_texts(path: str) -> dict[int, str]:
             got = from_subject(subject, pages)
     elif ext == ".svg":
         got = from_svg(path)
+    elif ext in journalfigs.MOSAIC_EXT:
+        got = from_mosaic(path, None)
     with _guard:
         if len(_cache) > 500:
             _cache.clear()

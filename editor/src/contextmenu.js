@@ -18,6 +18,7 @@ import { wordAt, neighbours, quickSynonyms } from "./words.js";
 import { keyLabel } from "./keys.js";
 import { cardSelection, messageText } from "./cardcopy.js";
 import { copyText } from "./resubmit.js";
+import { replaceFigureFile, linkToMosaic, linkable } from "./mosaicfigs.js";
 import { prevWord } from "./grammarcore.js";
 
 export { wordAt };
@@ -188,6 +189,9 @@ export class ContextMenu {
     if (figPos !== null) {
       items.push({ label: cropping.view ? "Finish Cropping" : "Crop…", run: () => app.run("cropPicture") });
       items.push({ label: "Replace Picture…", run: () => app.replaceFigure(figPos) });
+      // (several figures onto a new PDF or mosaic document at once; one placed as an exported PDF, onto its .mff: mosaicfigs.js)
+      items.push({ label: "Replace File…", run: () => replaceFigureFile(app, figPos) });
+      if (linkable(app).some((f) => f.pos === figPos)) items.push({ label: "Link to the mosaic document", run: () => linkToMosaic(app, figPos) });
       const fig = app.view.state.doc.nodeAt(figPos);
       if (fig && /\.pdf$/i.test(fig.attrs.asset || "")) items.push({ label: "Choose Page…", run: () => app.chooseFigurePage(figPos) });
       items.push({ label: "Move Up", keys: "⌥↑", disabled: !canMove(state, -1), run: () => app.run("moveItemUp") });

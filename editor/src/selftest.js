@@ -31,6 +31,7 @@ import { pictureScale, columnLeft, textRoomPx } from "./beside.js";
 import { browserLean } from "./breakcaret.js";
 
 import { findJournal, documentJournal } from "./journalsearch.js";
+import { drawnFigure, replaceFigureFile, linkToMosaic, labelsBeforeExport } from "./mosaicfigs.js";
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -7348,6 +7349,197 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { alt, listed, relabelled, made, quiet, back, flagged, offered, packed, house };
     return Object.values(got).every(Boolean) || JSON.stringify({ ...got, a, row: row && row.textContent });
+  });
+
+  // (a mosaic document's two pages placed as figures straight away, as Insert ▸ Picture places them,
+  // without its page picker; {path} or null without mosaic)
+  const placeMosaicDocument = async (autosave = true) => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const made = await call("selftest_mosaic_document", [{ id: "pg_one", letters: "ab", alt: "Two panels from mosaic." }, { id: "pg_two", letters: "abc", height_mm: 80 }], null, autosave);
+    if (made.skip) return null;
+    const info = await drawnFigure(app, await call("add_figure", app.docId, made.path));
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    for (const page of [1, 2]) {
+      const p = (await call("figure_pages", app.docId, info.asset, [page])).pages[0];
+      cmd.insertFigure({ ...info, ...p, pageId: info.pageIds[page - 1] })(v.state, v.dispatch);
+    }
+    return made;
+  };
+  const mosaicFigs = () => { const out = []; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) out.push({ ...n.attrs, pos }); return true; }); return out; };
+  const nextDialog = async (tries = 300) => { let d = null; for (let i = 0; i < tries && !(d = dialogOpen()); i++) await wait(50); return d; };
+
+  await check("A mosaic document placed as figures: mosaic draws it, its pages chosen, its AutoSave being off said; saved again in mosaic, each figure follows its own page by itself (⌘Z puts it back)", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const made = await call("selftest_mosaic_document", [{ id: "pg_one", letters: "ab", alt: "Two panels from mosaic." }, { id: "pg_two", letters: "abc", height_mm: 80 }], null, false);
+    if (made.skip) return true;   // (no mosaic here: nothing to check)
+    const figs = mosaicFigs;
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    const placing = app.insertPicture(made.path);
+    const dlg = await nextDialog();
+    const picker = !!dlg && dlg.querySelectorAll(".pk-thumb").length === 2 && dlg.textContent.includes("main_figures.mff");
+    if (dlg) { dlg.querySelector(".pk-all")?.click(); dlg.querySelector(".dialog-buttons button.primary").click(); }
+    await wait(100);
+    const hint = await nextDialog(100);
+    const told = !!hint && hint.textContent.includes("mosaic’s AutoSave is off for this figure: R plot updates reach prose when you save it in mosaic.");
+    if (hint) hint.querySelector(".dialog-buttons button")?.click();
+    await placing;
+    let f = figs();
+    const placed = f.length === 2 && f.every((a) => pathEnds(a.original, "/main_figures.mff") && /\.pdf$/.test(a.asset) && a.sourceSig)
+      && f[0].pageId === "pg_one" && f[1].pageId === "pg_two" && f[1].page === 2 && Math.abs(f[1].height - 80) < 1;
+    await app.fillFigureAlts();
+    const alt = figs()[0].alt === "Two panels from mosaic.";
+    // Saved again in mosaic: page two moved to the front, page one made taller; each figure follows its own page
+    const before = figs().map((a) => a.asset);
+    await call("selftest_mosaic_document", [{ id: "pg_two", letters: "abc", height_mm: 80 }, { id: "pg_one", letters: "ab", height_mm: 95, alt: "Two panels from mosaic." }], made.path, false);
+    for (let i = 0; i < 150 && figs()[0].asset === before[0]; i++) { await app.checkFigures(true); await wait(100); }
+    f = figs();
+    const followed = f[0].asset !== before[0] && f[0].page === 2 && Math.abs(f[0].height - 95) < 1 && f[1].page === 1 && f[1].pageId === "pg_two";
+    const flashed = ((app.statusParts || {}).flash || {}).text || "";
+    app.run("undo");
+    await wait(30);
+    const undone = figs()[0].asset === before[0] && figs()[0].page === 1;
+    app.dirty = false;
+    const got = { picker, told, placed, alt, followed, flashed: flashed.includes("updated from main_figures.mff"), undone };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, flashed, f: figs().map(({ asset, page, pageId, height }) => ({ asset, page, pageId, height })) });
+  });
+
+  await check("A mosaic document placed as figures, on a switch: mosaic makes the journal’s copy beside it (main_figures_cell.mff and .pdf) and the figures show the copy; ⌘Z puts back their own document", async () => {
+    const made = await placeMosaicDocument();
+    if (!made) return true;
+    const switching = app.changeJournal("cell");
+    const dlg = await nextDialog(100);
+    const row = dlg ? [...dlg.querySelectorAll(".switch-item")].find((x) => x.querySelector(".switch-labels")) : null;
+    const listed = !!row && row.textContent.includes("main_figures_cell.mff");
+    if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
+    await switching;
+    for (let i = 0; i < 900 && !mosaicFigs().every((a) => a.journalCopy); i++) await wait(100);
+    const f = mosaicFigs();
+    const copied = f.length === 2 && f.every((a) => pathEnds(a.journalCopy, "/main_figures_cell.mff") && pathEnds(a.original, "/main_figures.mff") && a.sourceSig)
+      && await call("selftest_exists", f[0].journalCopy) && await call("selftest_exists", f[0].journalCopy.replace(/\.mff$/, ".pdf"));
+    app.run("undo");
+    await wait(50);
+    const back = mosaicFigs().every((a) => !a.journalCopy);
+    app.setJournal("nature");
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    const got = { listed, copied, back };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, row: row && row.textContent, f: f.map((a) => a.journalCopy) });
+  });
+
+  await check("Exporting with figures from mosaic that lack the journal’s panel labels: asked first (Relabel, then Export; Export as They Are; Cancel); Don’t ask again keeps it from asking for this document", async () => {
+    const made = await placeMosaicDocument();
+    if (!made) return true;
+    app.setJournal("cell");
+    app.labelStates = null;
+    const dir = await call("selftest_dir");
+    const exporting = app.exportAs("pdf", `${dir}/mff-labels.pdf`);
+    let ask = await nextDialog();
+    const asked = !!ask && ask.textContent.includes("Give the figures Cell’s panel labels first?") && ask.textContent.includes("2 figures from mosaic have panel labels not in Cell’s style")
+      && [...ask.querySelectorAll(".dialog-buttons button")].map((b) => b.textContent).join("|") === "Cancel|Export as They Are|Relabel, then Export";
+    if (ask) [...ask.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Cancel")?.click();
+    const cancelled = (await exporting) === null;
+    // Don't ask again (kept in the document's settings), and Export as They Are: exported, and not asked after
+    const exporting2 = app.exportAs("pdf", `${dir}/mff-labels.pdf`);
+    ask = await nextDialog();
+    if (ask) {
+      ask.querySelector(".lf-never").checked = true;
+      [...ask.querySelectorAll(".dialog-buttons button")].find((b) => b.textContent === "Export as They Are")?.click();
+    }
+    let panel = null;
+    for (let i = 0; i < 900 && !(panel && panel.classList.contains("done")); i++) { await wait(100); panel = document.querySelector("dialog.export-panel"); }
+    const exported = !!panel && panel.classList.contains("done") && mosaicFigs().every((a) => !a.journalCopy);
+    if (panel) panel.querySelector(".export-ok")?.click();
+    await exporting2;
+    const never = app.settings.labelsBeforeExport === false && (await labelsBeforeExport(app)) === true && !dialogOpen();
+    delete app.settings.labelsBeforeExport;
+    app.setJournal("nature");
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    const got = { asked, cancelled, exported, never };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, ask: ask && ask.textContent.slice(0, 300) });
+  });
+
+  await check("Replace Figure File: three figures from pages of one PDF put onto a new four-page PDF at once, each on its own page, the page left over offered (unticked) as a new figure; one ⌘Z puts all three back", async () => {
+    app.dirty = false;
+    await app.newDocument(true);
+    const figs = () => { const out = []; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) out.push({ ...n.attrs, pos }); return true; }); return out; };
+    const pdf = await call("selftest_pdf_pages", 3, "replace_old.pdf");
+    v.dispatch(v.state.tr.setSelection(TextSelection.atEnd(v.state.doc)));
+    const placing = app.insertPicture(pdf);
+    let dlg = await settleDialog();
+    if (dlg) { dlg.querySelector(".pk-all")?.click(); dlg.querySelector(".dialog-buttons button.primary").click(); }
+    await placing;
+    // (each legend filled from its figure first: it moves the figures after it)
+    for (let i = 0; i < 100 && v.state.doc.textContent.includes("Figure caption."); i++) await wait(50);
+    await wait(100);
+    const before = figs();
+    const placed = before.length === 3 && before.map((a) => a.page).join(",") === "1,2,3";
+    const pdf4 = await call("selftest_pdf_pages", 4, "replace_new.pdf");
+    const replacing = replaceFigureFile(app, before[1].pos, { path: pdf4 });
+    dlg = await settleDialog();
+    for (let i = 0; i < 100 && !dlg; i++) { await wait(50); dlg = dialogOpen(); }
+    const rows = dlg ? [...dlg.querySelectorAll(".rf-row")] : [];
+    const mapped = rows.length === 3 && rows.map((r) => r.querySelector(".rf-page").value).join(",") === "1,2,3" && rows.every((r) => r.querySelector("img.rf-now") && r.querySelector("img.rf-new"));
+    const scopes = !!dlg && dlg.querySelectorAll('input[name="rf-scope"]').length === 2 && dlg.querySelector('input[value="same"]').checked;
+    const box = dlg && dlg.querySelector(".rf-place");
+    const extra = !!box && !box.checked && dlg.querySelector(".rf-extra").textContent.includes("page 4");
+    if (dlg) dlg.querySelector(".dialog-buttons button.primary").click();
+    await replacing;
+    const after = figs();
+    const replaced = after.length === 3 && after.every((a, i) => pathEnds(a.original, "/replace_new.pdf") && a.page === i + 1 && a.asset !== before[i].asset && a.id === before[i].id && a.autocrop);
+    app.run("undo");
+    await wait(30);
+    const back = figs().length === 3 && figs().every((a, i) => a.asset === before[i].asset && pathEnds(a.original, "/replace_old.pdf"));
+    // Insert ▸ Replace Figure File… is in the menu
+    const menu = app.menuSpec().find((m) => m.title === "Insert").items.some((i) => i && i.title === "Replace Figure File…");
+    app.dirty = false;
+    const got = { placed, mapped, scopes, extra, replaced, back, menu };
+    return Object.values(got).every(Boolean) || JSON.stringify(got);
+  });
+
+  await check("Link to the mosaic document: a figure placed as an exported PDF with its .mff beside it is offered on its right-click menu and listed by Check for Submission (a note); linked, it’s drawn from the .mff and follows it; ⌘Z puts it back", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    if (!(await placeMosaicFigure(app))) return true;   // (no mosaic here: nothing to check)
+    const fig = () => { let a = null; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) a = { ...n.attrs, pos }; return true; }); return a; };
+    await app.checkFigures(true);
+    const linkIssue = () => app.checkIssues().find((x) => x.fix && x.fix.key === "linkMosaic");
+    for (let i = 0; i < 100 && !linkIssue(); i++) { await wait(50); if (i % 20 === 19) await app.checkFigures(true); }
+    const issue = linkIssue();
+    const listed = !!issue && issue.severity === "note" && issue.text.includes("main_figures_v1.mff");
+    // (its right-click menu)
+    const art = [...document.querySelectorAll(".prose-figure .figure-art")].pop();
+    art.scrollIntoView();
+    const r = art.getBoundingClientRect();
+    art.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10, button: 2 }));
+    await wait(40);
+    const items = [...document.querySelectorAll(".context-menu .cm-item")].map((b) => b.firstElementChild.textContent);
+    const offered = items.includes("Link to the mosaic document") && items.includes("Replace File…");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    // (then a click back in the text: the ribbon follows the selection there, as after any right-click)
+    app.inputAt = { kind: "click", t: performance.now() };
+    v.dispatch(v.state.tr.setSelection(TextSelection.atStart(v.state.doc)).setMeta("pointer", true));
+    await wait(60);
+    const before = fig();
+    const linking = linkToMosaic(app);
+    // (its AutoSave is off: said once, as when it's placed)
+    const hint = await nextDialog(200);
+    const told = !!hint && hint.textContent.includes("mosaic’s AutoSave is off for this figure");
+    if (hint) hint.querySelector(".dialog-buttons button")?.click();
+    await linking;
+    const a = fig();
+    const linked = pathEnds(a.original, "/main_figures_v1.mff") && !!a.sourceSig && !!a.pageId && a.id === before.id;   // (its picture may be the same bytes: mosaic drew the same document)
+    app.run("undo");
+    await wait(30);
+    const back = pathEnds(fig().original, "/main_figures_v1.pdf") && fig().asset === before.asset;
+    app.dirty = false;
+    const got = { listed, offered, told, linked, back };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, items, issue: issue && issue.text, hint: hint && hint.textContent.slice(0, 200), a: { original: a.original, sourceSig: a.sourceSig, pageId: a.pageId, asset: a.asset, was: before.asset } });
   });
 
   await check("The ribbon: compact by default (names beside the icons, two rows), no tab taller than Home's two rows, Review fitting the window, Accept All behind Accept's arrow; View ▸ Compact Ribbon off gives the full ribbon, no tab taller than Home; hidden buttons stay hidden; the dropdowns show their choices", async () => {

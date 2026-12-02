@@ -379,7 +379,9 @@ def figure_panels(original: str | None, asset: str | None, page: int = 1) -> dic
     "svg", "picture" or None, "ask": the editor should ask how many there are (a picture this
     computer can't read)}. original: the file it was placed from (a mosaic document beside it is
     read first); asset: the document's copy, read when the original is gone."""
-    path = original if original and os.path.isfile(original) else asset
+    # (a mosaic document placed itself: mosaic's labels, else the text of the PDF prose drew of it)
+    from .mosaicdocs import is_document
+    path = original if original and os.path.isfile(original) and not is_document(original) else asset
     if not path or not os.path.isfile(path):
         return {"panels": None, "source": None, "ask": False}
     source = journalfigs.source_of(original) if original else None

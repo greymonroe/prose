@@ -209,14 +209,15 @@ function insertBlock(state, dispatch, node, selectInside = null, selectLength = 
 }
 
 // A figure with its legend, the legend's placeholder selected: typing writes the legend
-const FIGURE_PLACEHOLDER = "Figure caption.";
+export const FIGURE_PLACEHOLDER = "Figure caption.";
 const TABLE_PLACEHOLDER = "Table caption.";
 
 export function insertFigure(info) {
   return (state, dispatch) => {
     const caption = N.figcaption.create(null, schema.text(FIGURE_PLACEHOLDER));
     const node = N.figure.create({ id: newId("fig"), asset: info.asset, page: info.page || 1, width: info.width, height: info.height,
-      original: info.original || "", cropTop: info.crop_top || 0, cropBottom: info.crop_bottom || 0, autocrop: true }, caption);
+      original: info.original || "", cropTop: info.crop_top || 0, cropBottom: info.crop_bottom || 0, autocrop: true,
+      pageId: info.pageId || "", sourceSig: info.sourceSig || "" }, caption);
     return insertBlock(state, dispatch, node, 2, FIGURE_PLACEHOLDER.length);
   };
 }

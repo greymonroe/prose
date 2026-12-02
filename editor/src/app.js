@@ -86,6 +86,7 @@ import { OpenClock } from "./openclock.js";
 import { figrefsPlugin, undoFigref, contextFor, convert as convertFigrefs, plan as planFigrefs, formsOf, describe as describeFigrefs, supplementaryFigures, linkPass, absorbChanged, absorbRange, panelsText } from "./figrefs.js";
 import { flashPlugin, followRef, peelPanels, setPanels, centreDelta, FLASH_MS } from "./panelrefs.js";
 import { figureGuardPlugin, guardKey, ALLOW, lostReferences, repointChoices, repoint, tidyReferences, describeTidy, unlinkRefs } from "./lostrefs.js";
+import { drawnFigure, autosaveHint, updatedText, refreshBeside, linkable, labelsBeforeExport, replaceFigureFile, linkToMosaic } from "./mosaicfigs.js";
 import { followRenamed } from "./supplement.js";
 import { typedAuthors, parseAuthors, authorParagraphs, abstractSection, abstractBox, abstractIntoBox, abstractIntoSection } from "./switching.js";
 import { parIndentPlugin } from "./parindent.js";
@@ -958,6 +959,7 @@ export class App {
       printPreview: () => this.printPreview.show(),
       toggleNumbering: () => this.toggleNumbering(), toggleFigrefs: () => this.toggleFigrefs(), toggleHouseStyle: () => this.toggleHouseStyle(), toggleOrdinals: () => this.toggleOrdinals(), keepPhrases: () => phrasesDialog(this),
       relabelFigures: () => this.relabelFigures(),
+      replaceFigureFile: () => replaceFigureFile(this, selectedFigure(this.view.state)), linkMosaic: () => this.onFigure((p) => linkToMosaic(this, p)),
       reportProblem: () => this.reportProblem(),
       checkForUpdates: () => this.updates.checkNow(),
       citeProse: () => citeProse(),
@@ -3353,7 +3355,7 @@ export class App {
     const ls = this.labelStates;
     return checkDocument({ doc, journal: { ...this.journal(), house_style: this.houseStyleNow() }, meta: this.meta, references: this.references, abbreviations: this.abbrevDefs(),
       placeholders: new Set(this.info.placeholders || []), limits: this.limitCheck(doc), commentCount: comments, detachedComments: this.comments.detachedList(),
-      labels: ls && ls.key === this.journal().key ? ls : null, refHealth: this.refHealth || null, italics: this.italicLists(),
+      labels: ls && ls.key === this.journal().key ? ls : null, linkable: linkable(this), refHealth: this.refHealth || null, italics: this.italicLists(),
       letter: this.journal().letter ? { journal: this.info.journals[this.settings.forJournal] || null, letterhead: !!(this.prefs.letterhead || {}).name } : null });
   }
 
@@ -3385,6 +3387,7 @@ export class App {
       case "citationSources": await this.citationSources(); break;
       case "wordCount": await this.wordCountDialog(); break;
       case "relabelFigures": await this.relabelFigures(); break;
+      case "linkMosaic": await linkToMosaic(this); break;
       case "removeHighlights": this.view.dispatch(this.view.state.tr.removeMark(0, this.view.state.doc.content.size, schema.marks.highlight)); break;
       case "removeColors": this.view.dispatch(this.view.state.tr.removeMark(0, this.view.state.doc.content.size, schema.marks.color)); break;
       case "orderSupplement": orderSupplement(fix.kind)(this.view.state, (tr) => this.view.dispatch(tr.scrollIntoView())); break;
@@ -4876,8 +4879,11 @@ export class App {
   async insertPicture(path = null) {
     let info;
     try { info = await call("add_figure", this.docId, path); } catch (e) { return message("Couldn't place the figure", e.message); }
+    info = await drawnFigure(this, info);   // (a mosaic document: drawn by mosaic first, mosaicfigs.js)
     if (!info) return null;
-    return this.placeFigure(info);
+    const placed = await this.placeFigure(info);
+    if (placed) await autosaveHint(this, info);
+    return placed;
   }
 
   // A figure placed (Insert ▸ Picture, dropped): from a PDF of several pages, the pages chosen, each
@@ -4892,7 +4898,7 @@ export class App {
     if (pages.length > 1 || pages[0] !== 1) {
       try { each = (await call("figure_pages", this.docId, info.asset, pages)).pages; } catch (e) { return message("Couldn't read the PDF's pages", e.message); }
     }
-    for (const p of each) { cmd.insertFigure({ ...info, ...p })(this.view.state, this.view.dispatch); this.legendFromFigure(this.view.state.selection.from); }
+    for (const p of each) { cmd.insertFigure({ ...info, ...p, pageId: (info.pageIds || [])[p.page - 1] || "" })(this.view.state, this.view.dispatch); this.legendFromFigure(this.view.state.selection.from); }
     this.view.focus();
     this.showObjectTab("picture");
     if (each.length > 1) this.flash(`Placed ${each.length} figures: pages ${pages.join(", ")} of ${baseName((info.original || ""))}`, 6000);
@@ -4949,10 +4955,13 @@ export class App {
     const pages = await this.choosePages({ asset: a.asset, pages: r.count, original: a.journalCopy || a.original }, { multiple: false, current: a.page });
     if (!pages) return;
     const p = (await call("figure_pages", this.docId, a.asset, pages)).pages[0];
+    // (a page of a mosaic document: its id there, so the figure follows that page: mosaicfigs.js)
+    let pageId = "";
+    if (a.sourceSig) { try { pageId = await call("mosaic_page_id", this.docId, a.journalCopy || a.original, a.sourceSig, p.page); } catch { pageId = ""; } }
     const now = this.view.state.doc.nodeAt(pos);
     if (!now || now.type !== N.figure) return;
     this.view.dispatch(this.view.state.tr.setNodeMarkup(pos, null, { ...now.attrs, page: p.page, width: p.width, height: p.height,
-      cropTop: p.crop_top || 0, cropBottom: p.crop_bottom || 0, cropLeft: 0, cropRight: 0, autocrop: true }));
+      cropTop: p.crop_top || 0, cropBottom: p.crop_bottom || 0, cropLeft: 0, cropRight: 0, autocrop: true, ...(a.sourceSig ? { pageId } : {}) }));
   }
 
   // Files dropped on the window (window.py gives their paths): Word and prose documents opened (here
@@ -4960,7 +4969,7 @@ export class App {
   async dropFiles(paths) {
     document.body.classList.remove("dropping");
     const docs = paths.filter((p) => /\.docx$/i.test(p) || !!splitExt(p, this.info.docExts)[1]);   // (.pwf, an older .prose, Word)
-    const figs = paths.filter((p) => /\.(pdf|svg|png|jpe?g|tiff?|gif|webp|bmp|heic|heif)$/i.test(p));
+    const figs = paths.filter((p) => /\.(pdf|svg|png|jpe?g|tiff?|gif|webp|bmp|heic|heif|mff|mosaic|figasm)$/i.test(p));   // (a mosaic document too: mosaicfigs.js)
     const other = paths.filter((p) => !docs.includes(p) && !figs.includes(p));
     if (figs.length) {
       const at = this.dragAt && this.view.posAtCoords({ left: this.dragAt.x, top: this.dragAt.y });
@@ -4968,7 +4977,7 @@ export class App {
       for (const p of figs) await this.insertPicture(p);
     }
     if (docs.length) await this.openFromSystem(docs);
-    if (other.length) this.flash(`prose opens Word and prose documents, and places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP and HEIC pictures: ${other.map((p) => baseName(p)).join(", ")} left alone`
+    if (other.length) this.flash(`prose opens Word and prose documents, and places PDF, SVG, PNG, JPEG, TIFF, GIF, WebP and HEIC pictures and mosaic documents: ${other.map((p) => baseName(p)).join(", ")} left alone`
       + (other.some((p) => /\.e?ps$/i.test(p)) ? " (save an EPS as a PDF or SVG first)" : ""), 9000);
   }
 
@@ -4981,6 +4990,7 @@ export class App {
     if (!node) return;
     let info;
     try { info = await call("add_figure", this.docId, path); } catch (e) { return message("Couldn't place the figure", e.message); }
+    info = await drawnFigure(this, info);
     if (!info) return;
     const want = Number(node.attrs.page) || 1;
     let page = 1, size = info;
@@ -4996,7 +5006,8 @@ export class App {
     if (at === null) return;
     const now = this.view.state.doc.nodeAt(at);
     this.view.dispatch(this.view.state.tr.setNodeMarkup(at, null, { ...now.attrs, asset: info.asset, page, width: size.width, height: size.height,
-      original: info.original, cropTop: size.crop_top || 0, cropBottom: size.crop_bottom || 0, cropLeft: 0, cropRight: 0, autocrop: true }));
+      original: info.original, cropTop: size.crop_top || 0, cropBottom: size.crop_bottom || 0, cropLeft: 0, cropRight: 0, autocrop: true,
+      pageId: (info.pageIds || [])[page - 1] || "", sourceSig: info.sourceSig || "", journalCopy: "" }));
     // (the new picture's panels: prompts for new ones, labels for ones it no longer has marked)
     await this.figurePanelsChanged(node.attrs.id, true);
   }
@@ -5112,7 +5123,8 @@ export class App {
     this.takeMessages();
     if (this.settings.role === "response") this.refreshLineNumbers();
     const figs = [];
-    this.view.state.doc.descendants((n) => { if (n.type === N.figure && n.attrs.original) figs.push({ id: n.attrs.id, asset: n.attrs.asset, original: n.attrs.original, journalCopy: n.attrs.journalCopy || "", page: n.attrs.page, autocrop: n.attrs.autocrop }); return true; });
+    this.view.state.doc.descendants((n) => { if (n.type === N.figure && n.attrs.original) figs.push({ id: n.attrs.id, asset: n.attrs.asset, original: n.attrs.original, journalCopy: n.attrs.journalCopy || "", page: n.attrs.page, autocrop: n.attrs.autocrop, pageId: n.attrs.pageId || "", sourceSig: n.attrs.sourceSig || "" }); return true; });
+    refreshBeside(this, figs);   // (exported PDFs with their mosaic document beside them: Link to the mosaic document)
     if (!figs.length) return;
     this.fillFigureAlts();
     this.learnFigurePanels();
@@ -5120,7 +5132,8 @@ export class App {
     try { updates = await call("check_figures", this.docId, figs); } catch { return; }
     // (a figure showing a journal's copy whose own file was exported again: the copy made again)
     if (updates.some((u) => u.relabel)) this.relabelFigures({ quiet: true });
-    updates = updates.filter((u) => !u.relabel);
+    for (const u of updates.filter((x) => x.note)) this.flash(u.note, 12000);
+    updates = updates.filter((u) => !u.relabel && !u.note);
     if (!updates.length) return;
     this.labelStates = null;
     // (each updated figure's panels read again once its new picture is in: panels.js)
@@ -5133,17 +5146,19 @@ export class App {
     this.view.state.doc.descendants((n, pos) => {
       if (n.type !== N.figure) return true;
       // (each from its own page: figures can be pages of one PDF)
-      const u = updates.find((x) => x.old === n.attrs.asset && (x.page || 1) === (n.attrs.page || 1));
+      // (one from a mosaic document by its id: its page may have moved in the document, mosaicfigs.js)
+      const u = updates.find((x) => (x.mosaic ? x.id === n.attrs.id : x.old === n.attrs.asset && (x.page || 1) === (n.attrs.page || 1)));
       if (!u) return true;
       const a = n.attrs;
       const hand = !a.autocrop && (a.cropTop || a.cropBottom || a.cropLeft || a.cropRight);
       if (hand) byHand++;
       tr.setNodeMarkup(pos, null, { ...a, asset: u.asset, width: u.width, height: u.height,
+        ...(u.mosaic ? { page: u.newPage, pageId: u.pageId || "", sourceSig: u.sourceSig } : {}),
         ...(a.autocrop || hand ? { cropTop: u.crop_top || 0, cropBottom: u.crop_bottom || 0, cropLeft: 0, cropRight: 0, autocrop: true } : {}) });
       return true;
     });
     this.rawDispatch(tr);
-    this.flash(`Updated ${updates.length} figure${updates.length > 1 ? "s" : ""} from ${updates.length > 1 ? "their files" : "its file"}`
+    this.flash((updates.every((u) => u.mosaic) ? updatedText(this.view.state.doc, updates) : `Updated ${updates.length} figure${updates.length > 1 ? "s" : ""} from ${updates.length > 1 ? "their files" : "its file"}`)
       + (byHand ? ` (${byHand > 1 ? `${byHand} crops` : "a crop"} by hand went back to cropping to the drawing)` : ""));
   }
 
@@ -5968,6 +5983,7 @@ export class App {
       const a = n.attrs;
       // (a crop to the drawing follows the new labels; a crop by hand stays: the drawing is the same)
       tr.setNodeMarkup(pos, null, { ...a, asset: u.asset, width: u.width, height: u.height, journalCopy: u.journalCopy || "",
+        ...(u.sourceSig ? { page: u.page || a.page, pageId: u.pageId || a.pageId, sourceSig: u.sourceSig } : {}),   // (a mosaic document's copy: mosaicfigs.js)
         ...(a.autocrop ? { cropTop: u.crop_top || 0, cropBottom: u.crop_bottom || 0 } : {}) });
       return true;
     });
@@ -6437,6 +6453,10 @@ export class App {
     try { clip = await call("paste_data", this.docId, !html); } catch { clip = null; }
     if (!html && files.length && !(clip && clip.pictures && clip.pictures.length)) {
       try { clip = await this.pasteFiles(files); } catch (e) { clip = { pictures: [], error: e.message }; }
+    }
+    if (!html && clip && clip.mosaic && clip.mosaic.length) {   // (mosaic documents copied in Finder: placed as Insert ▸ Picture places them)
+      for (const p of clip.mosaic) await this.insertPicture(p);
+      if (!clip.pictures || !clip.pictures.length) return;
     }
     if (!html && clip && clip.pictures && clip.pictures.length) {
       for (const info of clip.pictures) { cmd.insertFigure(info)(this.view.state, this.view.dispatch); this.legendFromFigure(this.view.state.selection.from); }
@@ -6987,6 +7007,8 @@ export class App {
       return message("No LaTeX template yet", `prose doesn't have ${this.journal().name}'s LaTeX template yet. Export a Word document or a PDF instead, or choose another journal in Layout.`);
     }
     if (kind === "latex" && !(await this.templateFilesReady())) return null;
+    // (figures from mosaic without the journal's panel labels: relabelled first, if wanted: mosaicfigs.js)
+    if (!opts.labelsAsked && !(await labelsBeforeExport(this))) return null;
     // (the Supplementary Information goes as a file of its own beside it, the manuscript listing it as
     // the journal asks: its own file's, when it has one)
     const supp = supplementOf(doc);
@@ -7784,7 +7806,7 @@ export class App {
         { title: "Zoom In", action: "zoomIn", keys: "⌘+" }, { title: "Zoom Out", action: "zoomOut", keys: "⌘−" }, { title: "Actual Size", action: "zoomReset", keys: "⌘0" },
         { title: "Page Width", action: "zoomPageWidth" }, { title: "Whole Page", action: "zoomWholePage" }, { title: "Zoom…", action: "zoomDialog" }] },
       { title: "Insert", items: [
-        { title: "Picture…", action: "insertPicture" }, { title: "Table", action: "insertTable" },
+        { title: "Picture…", action: "insertPicture" }, { title: "Replace Figure File…", action: "replaceFigureFile" }, { title: "Table", action: "insertTable" },
         { title: "Table from File…", action: "insertLinkedTable" }, { title: "Value from File…", action: "insertLinkedValue" },
         { title: "Chapter from Paper…", action: "insertPaperChapter" }, "-",
         { title: "Equation", action: "insertEquation" }, { title: "Numbered Equation", action: "insertEquationBlock" }, "-",

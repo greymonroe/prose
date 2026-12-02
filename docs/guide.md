@@ -346,6 +346,39 @@ Track Changes on doesn't flip tabs.
   A PDF of several pages (all the main figures printed into one) opens a picture of each page:
   click one, or ⌘-click or Shift-click several to place each as a figure of its own, in order.
   Right-click a figure ▸ Choose Page… shows another page of its PDF.
+- **mosaic documents as figures.** Insert ▸ Picture, dragging, or pasting a file copied in Finder
+  also places a mosaic document (main_figures.mff) itself. prose has mosaic draw it (a few seconds
+  for several pages; the status bar shows how far it has got), then shows its pages to choose from,
+  as for a PDF of several pages. Each figure stays linked to the .mff:
+  - **It follows the file.** Each time the .mff is saved, by you or by mosaic's AutoSave after an
+    R plot in it changed, prose draws it again and the figure updates by itself, keeping its place
+    and crop ("Fig. 2 updated from main_figures.mff"; ⌘Z puts it back). A file still being saved is
+    read once it's complete. prose never writes to your .mff and doesn't read the R plots itself:
+    what mosaic saved is what's shown.
+  - **Pages that move.** Each figure follows its own page in mosaic, so adding, removing or
+    reordering pages there doesn't swap figures. A figure whose page was removed is left as it is.
+  - **AutoSave.** If the document's AutoSave is off in mosaic, prose says so once when you place it:
+    R plot changes then reach prose when you save the document in mosaic.
+  - **Alt text and panel letters** come from the document, as for a figure exported from it.
+  - **Without mosaic** (a co-author, say), the figures still show and export as they are; prose
+    asks for mosaic only to place a mosaic document or to draw one again.
+  - **Figures placed the older way**, an exported PDF with its .mff beside it, keep working as they
+    are. Right-click one ▸ **Link to the mosaic document** to have it follow the .mff instead (same
+    page; ⌘Z undoes it); Check for Submission lists them too, with a Fix that links them all.
+- **Replace Figure File.** Right-click a figure ▸ Replace File…, or Insert ▸ Replace Figure File…,
+  puts several figures onto a new file at once: a PDF of several pages or a mosaic document, as when
+  you've made all your figures again. Choose the file, then which figures:
+  - **Every figure from the same file as this one** (where it starts): each keeps its page number
+    (a mosaic document's page is followed even if it moved).
+  - **Every figure in the document, in order**: the first takes page 1, the second page 2, and so
+    on, for figures placed from files of their own. That's the main figures, or the supplementary
+    ones when the figure you clicked is in the Supplementary Information.
+  - **The list** shows each figure as it is now and the page it will take, both as pictures; each
+    row's menu picks another page, or "Leave as it is". Pages no figure takes can be placed as new
+    figures after the last one (unticked to start). When everything lines up, Replace does it at
+    once.
+  - Each figure takes its new page's own size and automatic crop, as if just placed; its legend,
+    its place and any alt text you wrote yourself stay. One ⌘Z puts every figure back.
 - **Cropping figures:**
   - **Automatic:** placing a figure cuts off the empty space above and below its drawing, and
     keeps its width. A sliver of white, 0.5 pt (0.18 mm, the margin your R figures keep), is left
@@ -866,6 +899,13 @@ Track Changes on doesn't flip tabs.
     about its centre if the letter is centred, and stays on the page.
   - Check for Submission flags figures whose labels aren't in the journal's style (Fix: Relabel),
     and Format ▸ Relabel Figures from mosaic does it at any time. ⌘Z puts back your own file.
+  - A figure placed from a mosaic document itself gets the same: main_figures_cell.mff and .pdf
+    beside main_figures.mff, and the figure shows the copy, following it as you change it in mosaic.
+    When your own .mff changes and the copy hasn't been touched, the copy is made again; when both
+    have changed, the copy is left as it is and prose tells you.
+  - **Before an export** (PDF, Word or LaTeX), if figures from mosaic don't have the journal's panel
+    labels, prose asks first: Export as They Are, or Relabel, then Export. Tick "Don't ask again
+    for this document" to stop the question; Check for Submission still lists the labels.
   - It needs mosaic's command line with its `--journal` option (found on the PATH or in a conda
     environment; `PROSE_MOSAIC` names it).
 - **Parts a journal doesn't use** (bioRxiv's Short summary in Nature, Cell's Highlights in PNAS)

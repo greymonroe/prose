@@ -104,6 +104,9 @@ const nodes = {
       original: { default: "" },  // the file it came from, so a re-export can update it
       journalCopy: { default: "" }, // the journal's copy of its mosaic document it shows instead (that
                                     // copy's PDF: the journal's panel labels; journalfigs.py), or ""
+      pageId: { default: "" },      // placed from a mosaic document: its page's id there, followed when pages move
+      sourceSig: { default: "" },   // placed from a mosaic document: the document's sha256 when it was drawn, so
+                                    // a later save of it is noticed and the figure drawn again (mosaicdocs.py)
       cropTop: { default: 0 },    // millimetres cut off each edge; width and height above
       cropBottom: { default: 0 }, // are the page's own
       cropLeft: { default: 0 },
@@ -127,6 +130,7 @@ const nodes = {
         cropBottom: Number(dom.dataset.cropBottom) || 0, cropLeft: Number(dom.dataset.cropLeft) || 0,
         cropRight: Number(dom.dataset.cropRight) || 0, autocrop: dom.dataset.autocrop === "true", alt: dom.dataset.alt || "",
         altAuto: dom.dataset.altAuto || "", pin: dom.dataset.pin === "true", panels: dom.dataset.panels || "",
+        pageId: dom.dataset.pageId || "", sourceSig: dom.dataset.sourceSig || "",
       }),
     }],
     toDOM: (node) => ["figure", {
@@ -137,6 +141,7 @@ const nodes = {
       "data-crop-right": node.attrs.cropRight, "data-autocrop": String(node.attrs.autocrop), "data-alt": node.attrs.alt || "",
       "data-alt-auto": node.attrs.altAuto || "", ...(node.attrs.pin ? { "data-pin": "true" } : {}),
       ...(node.attrs.panels ? { "data-panels": node.attrs.panels } : {}),
+      ...(node.attrs.pageId ? { "data-page-id": node.attrs.pageId } : {}), ...(node.attrs.sourceSig ? { "data-source-sig": node.attrs.sourceSig } : {}),
     }, 0],
   },
 
