@@ -31,7 +31,7 @@ import { pictureScale, columnLeft, textRoomPx } from "./beside.js";
 import { browserLean } from "./breakcaret.js";
 
 import { findJournal, documentJournal } from "./journalsearch.js";
-import { drawnFigure, replaceFigureFile } from "./mosaicfigs.js";
+import { drawnFigure, replaceFigureFile, linkToMosaic } from "./mosaicfigs.js";
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -7253,6 +7253,47 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const got = { placed, mapped, scopes, extra, replaced, back, menu };
     return Object.values(got).every(Boolean) || JSON.stringify(got);
+  });
+
+  await check("Link to the mosaic document: a figure placed as an exported PDF with its .mff beside it is offered on its right-click menu and listed by Check for Submission (a note); linked, it’s drawn from the .mff and follows it; ⌘Z puts it back", async () => {
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    if (!(await placeMosaicFigure(app))) return true;   // (no mosaic here: nothing to check)
+    const fig = () => { let a = null; v.state.doc.descendants((n, pos) => { if (n.type === N.figure) a = { ...n.attrs, pos }; return true; }); return a; };
+    await app.checkFigures(true);
+    const linkIssue = () => app.checkIssues().find((x) => x.fix && x.fix.key === "linkMosaic");
+    for (let i = 0; i < 100 && !linkIssue(); i++) { await wait(50); if (i % 20 === 19) await app.checkFigures(true); }
+    const issue = linkIssue();
+    const listed = !!issue && issue.severity === "note" && issue.text.includes("main_figures_v1.mff");
+    // (its right-click menu)
+    const art = [...document.querySelectorAll(".prose-figure .figure-art")].pop();
+    art.scrollIntoView();
+    const r = art.getBoundingClientRect();
+    art.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 10, button: 2 }));
+    await wait(40);
+    const items = [...document.querySelectorAll(".context-menu .cm-item")].map((b) => b.firstElementChild.textContent);
+    const offered = items.includes("Link to the mosaic document") && items.includes("Replace File…");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    // (then a click back in the text: the ribbon follows the selection there, as after any right-click)
+    app.inputAt = { kind: "click", t: performance.now() };
+    v.dispatch(v.state.tr.setSelection(TextSelection.atStart(v.state.doc)).setMeta("pointer", true));
+    await wait(60);
+    const before = fig();
+    const linking = linkToMosaic(app);
+    // (its AutoSave is off: said once, as when it's placed)
+    const hint = await nextDialog(200);
+    const told = !!hint && hint.textContent.includes("mosaic’s AutoSave is off for this figure");
+    if (hint) hint.querySelector(".dialog-buttons button")?.click();
+    await linking;
+    const a = fig();
+    const linked = pathEnds(a.original, "/main_figures_v1.mff") && !!a.sourceSig && !!a.pageId && a.id === before.id;   // (its picture may be the same bytes: mosaic drew the same document)
+    app.run("undo");
+    await wait(30);
+    const back = pathEnds(fig().original, "/main_figures_v1.pdf") && fig().asset === before.asset;
+    app.dirty = false;
+    const got = { listed, offered, told, linked, back };
+    return Object.values(got).every(Boolean) || JSON.stringify({ ...got, items, issue: issue && issue.text, hint: hint && hint.textContent.slice(0, 200), a: { original: a.original, sourceSig: a.sourceSig, pageId: a.pageId, asset: a.asset, was: before.asset } });
   });
 
   await check("The ribbon: compact by default (names beside the icons, two rows), no tab taller than Home's two rows, Review fitting the window, Accept All behind Accept's arrow; View ▸ Compact Ribbon off gives the full ribbon, no tab taller than Home; hidden buttons stay hidden; the dropdowns show their choices", async () => {

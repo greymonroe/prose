@@ -1,13 +1,13 @@
 // Replace Figure File (replacemap.js): which figures a new file replaces and which page each takes —
 // the same file's figures by their pages (a mosaic document's by page id), or every figure in order;
 // pages left over and figures left as they are; the one transaction (one ⌘Z), fresh size and crop with
-// the legend and hand-written alt text kept.
+// the legend and hand-written alt text kept; Link's list.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "prosemirror-state";
 import { undo, history } from "prosemirror-history";
 import { schema } from "../src/schema.js";
-import { replaceTargets, replaceMapping, extraPages, linedUp, replaceTr, replacedAttrs, figureList } from "../src/replacemap.js";
+import { replaceTargets, replaceMapping, extraPages, linedUp, replaceTr, replacedAttrs, linkableFigures, figureList } from "../src/replacemap.js";
 
 const N = schema.nodes;
 const p = (text) => N.paragraph.create(null, schema.text(text));
@@ -99,6 +99,13 @@ test("a figure as if just placed: attributes from the page", () => {
   assert.deepEqual([a.id, a.pin, a.asset, a.width, a.height, a.cropTop, a.sourceSig, a.pageId], ["fig-x", true, "z.png", 50, 40, 0, "", ""]);
 });
 
+test("Link to the mosaic document: exported PDFs with a .mff beside them, not yet linked", () => {
+  const doc = N.doc.create(null, [fig("fig-a", { original: "/f/main.pdf" }), fig("fig-b", { original: "/f/main.mff" }), fig("fig-c", { original: "/f/plot.pdf" })]);
+  const got = linkableFigures(doc, new Map([["/f/main.pdf", "/f/main.mff"]]));
+  assert.deepEqual(got.map((f) => [f.attrs.id, f.mosaic]), [["fig-a", "/f/main.mff"]]);
+  assert.deepEqual(linkableFigures(doc, new Map()), []);
+});
+
 test("a figure from a mosaic document keeps its page id and the document's signature through saving and copying", async () => {
   const { docToPandoc, pandocToDoc } = await import("../src/pandoc.js");
   const doc = N.doc.create(null, [N.title.create(null, schema.text("T")), fig("fig-a", { original: "/f/m.mff", page: 2, pageId: "pg_b", sourceSig: "abc123" })]);
@@ -109,4 +116,17 @@ test("a figure from a mosaic document keeps its page id and the document's signa
   const spec = N.figure.spec.toDOM(figureList(doc)[0] && doc.child(1));
   assert.equal(spec[1]["data-page-id"], "pg_b");
   assert.equal(spec[1]["data-source-sig"], "abc123");
+});
+
+test("Check for Submission: figures placed as exported PDFs with their mosaic document beside them, a note with a Fix", async () => {
+  const { checkDocument } = await import("../src/check.js");
+  const doc = N.doc.create(null, [N.title.create(null, schema.text("T")), fig("fig-a", { original: "/f/main.pdf" }), fig("fig-b", { original: "/f/main.pdf", page: 2 })]);
+  const linkable = linkableFigures(doc, new Map([["/f/main.pdf", "/f/main.mff"]]));
+  const out = checkDocument({ doc, journal: { name: "Cell", label: "Figure", look: {} }, meta: {}, references: [], linkable });
+  const it = out.find((i) => i.fix && i.fix.key === "linkMosaic");
+  assert.ok(it);
+  assert.equal(it.severity, "note");
+  assert.match(it.text, /^2 figures are placed from exported PDFs whose mosaic document is beside them \(main\.mff\)\. Linked to the mosaic document, they follow it each time mosaic saves it\.$/);
+  assert.equal(it.fix.label, "Link Them");
+  assert.equal(checkDocument({ doc, journal: { name: "Cell", label: "Figure", look: {} }, meta: {}, references: [] }).some((i) => i.fix && i.fix.key === "linkMosaic"), false);
 });

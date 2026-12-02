@@ -362,6 +362,9 @@ Track Changes on doesn't flip tabs.
   - **Alt text and panel letters** come from the document, as for a figure exported from it.
   - **Without mosaic** (a co-author, say), the figures still show and export as they are; prose
     asks for mosaic only to place a mosaic document or to draw one again.
+  - **Figures placed the older way**, an exported PDF with its .mff beside it, keep working as they
+    are. Right-click one ▸ **Link to the mosaic document** to have it follow the .mff instead (same
+    page; ⌘Z undoes it); Check for Submission lists them too, with a Fix that links them all.
 - **Replace Figure File.** Right-click a figure ▸ Replace File…, or Insert ▸ Replace Figure File…,
   puts several figures onto a new file at once: a PDF of several pages or a mosaic document, as when
   you've made all your figures again. Choose the file, then which figures:

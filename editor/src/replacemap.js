@@ -5,7 +5,8 @@
 // Figure 2 ← page 2…, for figures placed from files of their own (the main figures; the supplement's
 // when the one clicked is in it). Each replaced figure takes its new page's own size and crop, as if just
 // placed; its id, legend, place and alt text written by hand stay. Pages no figure takes can be placed as
-// new figures after the last one replaced. One transaction: one ⌘Z puts it all back.
+// new figures after the last one replaced. One transaction: one ⌘Z puts it all back. Link to the mosaic
+// document (an exported PDF with its .mff beside it) is the same, its file and pages preset.
 // (Browser-free: the tests import it.)
 
 import { schema, newId } from "./schema.js";
@@ -109,4 +110,12 @@ export function replaceTr(state, rows, info, sizes, extra = [], tr = state.tr) {
     }
   }
   return { tr, replaced, placed };
+}
+
+// Figures placed the older way, an exported PDF with its mosaic document beside it (beside: Map(file ->
+// its .mff), app.js asks figure_sources), not yet linked: [{pos, attrs, mosaic}]
+export function linkableFigures(doc, beside) {
+  if (!beside || !beside.size) return [];
+  return figureList(doc).filter((f) => /\.pdf$/i.test(f.attrs.original || "") && beside.get(f.attrs.original))
+    .map((f) => ({ ...f, mosaic: beside.get(f.attrs.original) }));
 }

@@ -86,7 +86,7 @@ import { OpenClock } from "./openclock.js";
 import { figrefsPlugin, undoFigref, contextFor, convert as convertFigrefs, plan as planFigrefs, formsOf, describe as describeFigrefs, supplementaryFigures, linkPass, absorbChanged, absorbRange, panelsText } from "./figrefs.js";
 import { flashPlugin, followRef, peelPanels, setPanels, centreDelta, FLASH_MS } from "./panelrefs.js";
 import { figureGuardPlugin, guardKey, ALLOW, lostReferences, repointChoices, repoint, tidyReferences, describeTidy, unlinkRefs } from "./lostrefs.js";
-import { drawnFigure, autosaveHint, updatedText, replaceFigureFile } from "./mosaicfigs.js";
+import { drawnFigure, autosaveHint, updatedText, refreshBeside, linkable, replaceFigureFile, linkToMosaic } from "./mosaicfigs.js";
 import { followRenamed } from "./supplement.js";
 import { typedAuthors, parseAuthors, authorParagraphs, abstractSection, abstractBox, abstractIntoBox, abstractIntoSection } from "./switching.js";
 import { parIndentPlugin } from "./parindent.js";
@@ -957,7 +957,7 @@ export class App {
       printPreview: () => this.printPreview.show(),
       toggleNumbering: () => this.toggleNumbering(), toggleFigrefs: () => this.toggleFigrefs(), toggleHouseStyle: () => this.toggleHouseStyle(), toggleOrdinals: () => this.toggleOrdinals(), keepPhrases: () => phrasesDialog(this),
       relabelFigures: () => this.relabelFigures(),
-      replaceFigureFile: () => replaceFigureFile(this, selectedFigure(this.view.state)),
+      replaceFigureFile: () => replaceFigureFile(this, selectedFigure(this.view.state)), linkMosaic: () => this.onFigure((p) => linkToMosaic(this, p)),
       reportProblem: () => this.reportProblem(),
       checkForUpdates: () => this.updates.checkNow(),
       citeProse: () => citeProse(),
@@ -3350,7 +3350,7 @@ export class App {
     const ls = this.labelStates;
     return checkDocument({ doc, journal: { ...this.journal(), house_style: this.houseStyleNow() }, meta: this.meta, references: this.references, abbreviations: this.abbrevDefs(),
       placeholders: new Set(this.info.placeholders || []), limits: this.limitCheck(doc), commentCount: comments, detachedComments: this.comments.detachedList(),
-      labels: ls && ls.key === this.journal().key ? ls : null, refHealth: this.refHealth || null, italics: this.italicLists(),
+      labels: ls && ls.key === this.journal().key ? ls : null, linkable: linkable(this), refHealth: this.refHealth || null, italics: this.italicLists(),
       letter: this.journal().letter ? { journal: this.info.journals[this.settings.forJournal] || null, letterhead: !!(this.prefs.letterhead || {}).name } : null });
   }
 
@@ -3382,6 +3382,7 @@ export class App {
       case "citationSources": await this.citationSources(); break;
       case "wordCount": await this.wordCountDialog(); break;
       case "relabelFigures": await this.relabelFigures(); break;
+      case "linkMosaic": await linkToMosaic(this); break;
       case "removeHighlights": this.view.dispatch(this.view.state.tr.removeMark(0, this.view.state.doc.content.size, schema.marks.highlight)); break;
       case "removeColors": this.view.dispatch(this.view.state.tr.removeMark(0, this.view.state.doc.content.size, schema.marks.color)); break;
       case "orderSupplement": orderSupplement(fix.kind)(this.view.state, (tr) => this.view.dispatch(tr.scrollIntoView())); break;
@@ -5118,6 +5119,7 @@ export class App {
     if (this.settings.role === "response") this.refreshLineNumbers();
     const figs = [];
     this.view.state.doc.descendants((n) => { if (n.type === N.figure && n.attrs.original) figs.push({ id: n.attrs.id, asset: n.attrs.asset, original: n.attrs.original, journalCopy: n.attrs.journalCopy || "", page: n.attrs.page, autocrop: n.attrs.autocrop, pageId: n.attrs.pageId || "", sourceSig: n.attrs.sourceSig || "" }); return true; });
+    refreshBeside(this, figs);   // (exported PDFs with their mosaic document beside them: Link to the mosaic document)
     if (!figs.length) return;
     this.fillFigureAlts();
     this.learnFigurePanels();

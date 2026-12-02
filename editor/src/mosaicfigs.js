@@ -1,14 +1,15 @@
 // mosaic documents as figures (prose/mosaicdocs.py). A .mff placed (Insert ▸ Picture, a drop, a paste
 // from Finder) is drawn by mosaic's command line in the background, then its pages are chosen as for a
 // PDF of several pages; each figure follows the .mff as mosaic saves it (app.js checkFigures). Here too:
-// the Replace Figure File dialog (its mapping in replacemap.js).
+// Link to the mosaic document for figures placed the older way (a PDF with its .mff beside it), and the
+// Replace Figure File dialog (its mapping in replacemap.js), which Link is built on.
 
 import { call, assetUrl } from "./rpc.js";
 import { openDialog, message, esc } from "./dialogs.js";
 import { schema } from "./schema.js";
 import { baseName } from "./paths.js";
 import { computeNumbers, xrefLabel } from "./numbering.js";
-import { replaceTargets, replaceMapping, extraPages, linedUp, replaceTr, figureList } from "./replacemap.js";
+import { replaceTargets, replaceMapping, extraPages, linedUp, replaceTr, linkableFigures, figureList } from "./replacemap.js";
 
 const N = schema.nodes;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -51,6 +52,21 @@ export function updatedText(doc, ups) {
   const what = names.length <= 3 ? names.join(", ") : plural(names.length, "figure");
   return `${what} updated from ${files.join(", ")} (⌘Z puts ${names.length === 1 ? "it" : "them"} back)`;
 }
+
+// Figures placed as an exported PDF: the mosaic document beside each one's file (app.mffBeside: file ->
+// its .mff), asked of Python as the figures are checked; Link to the mosaic document and Check use it
+export async function refreshBeside(app, figs) {
+  const pdfs = [...new Set(figs.filter((f) => /\.pdf$/i.test(f.original || "")).map((f) => f.original))];
+  const ask = (app.besideAsked = (app.besideAsked || 0) + 1);
+  if (!pdfs.length) { app.mffBeside = new Map(); return; }
+  let got = [];
+  try { got = await call("figure_sources", pdfs); } catch { return; }
+  if (ask !== app.besideAsked) return;   // (a later look has asked since: its answer is the one kept)
+  // (a journal copy's PDF names the document it was made from: not the one beside it)
+  app.mffBeside = new Map(pdfs.map((p, i) => [p, got[i] && /\.(mff|mosaic|figasm)$/i.test(got[i]) && got[i].replace(/\.[^./\\]+$/, "") === p.replace(/\.pdf$/i, "") ? got[i] : null]).filter(([, m]) => m));
+}
+
+export const linkable = (app) => linkableFigures(app.view.state.doc, app.mffBeside);
 
 // Replace Figure File… (right-click a figure ▸ Replace File…, Insert ▸ Replace Figure File…): a PDF or a
 // mosaic document chosen, then the figures and the page each takes. pos: the figure clicked (null: none).
@@ -146,4 +162,56 @@ async function applyReplace(app, info, rows, extra, opts = {}) {
     + `${info.sourceSig ? ` (${replaced + placed.length === 1 ? "it follows" : "they follow"} it as mosaic saves it)` : ""}`) + `. ⌘Z puts ${replaced + placed.length === 1 ? "it" : "them"} back.`, 9000);
   if (info.sourceSig) autosaveHint(app, info);
   return { replaced, placed };
+}
+
+// Link to the mosaic document: a figure placed as an exported PDF (main_figures.pdf) made one from the
+// mosaic document beside it (main_figures.mff), on the same page; it then follows the .mff. pos: one figure
+// (right-click); null: every one (Check for Submission's Fix). Groups whose PDF has the same pages as the
+// .mff are linked at once (one ⌘Z); one that doesn't opens the page list to match them up
+export async function linkToMosaic(app, pos = null) {
+  const all = linkable(app);
+  const picked = pos == null ? all : all.filter((f) => f.pos === pos);
+  if (!picked.length) return app.flash("No figures placed as a PDF with their mosaic document beside them");
+  const groups = new Map();
+  for (const f of picked) {
+    if (!groups.has(f.mosaic)) groups.set(f.mosaic, []);
+    groups.get(f.mosaic).push(f);
+  }
+  const done = [];
+  let rowsAll = 0, hint = null;
+  const later = [], ready = [];
+  for (const [mff, figs] of groups) {
+    let info;
+    try { info = await drawnFigure(app, await call("add_figure", app.docId, mff)); } catch (e) { await message("Couldn't link the figure", e.message); continue; }
+    if (!info) continue;
+    let pdfCount = 0;
+    try { pdfCount = (await call("figure_pages", app.docId, figs[0].attrs.asset, [])).count; } catch { pdfCount = 0; }
+    const mapping = replaceMapping(figs, { count: info.pages || 1, pageIds: info.pageIds || [] }, "same");
+    if (pdfCount !== (info.pages || 1) || !mapping.rows.every((r) => r.page)) { later.push({ mff, figs }); continue; }
+    const pages = [...new Set(mapping.rows.map((r) => r.page))];
+    let got;
+    try { got = await call("figure_pages", app.docId, info.asset, pages); } catch (e) { await message("Couldn't link the figure", e.message); continue; }
+    ready.push({ rows: mapping.rows, info, sizes: new Map(got.pages.map((p) => [p.page, p])) });
+    done.push(baseName(mff));
+    if (info.autosave === false) hint = info;
+  }
+  // (built on the document as it is now, after the waits: one transaction)
+  const tr = app.view.state.tr;
+  for (const r of ready) rowsAll += replaceTr(app.view.state, r.rows, r.info, r.sizes, [], tr).replaced;
+  if (rowsAll) {
+    app.view.dispatch(tr);
+    app.labelStates = null;
+    if (app.checkPane && app.checkPane.visible) app.checkPane.soon();
+    app.learnFigurePanels();
+    app.flash(`${plural(rowsAll, "figure")} linked to ${done.join(", ")}: ${rowsAll === 1 ? "it follows" : "they follow"} the mosaic document as it’s saved. ⌘Z puts ${rowsAll === 1 ? "it" : "them"} back.`, 9000);
+    if (hint) await autosaveHint(app, hint);
+  }
+  // (a PDF whose pages aren't the document's: matched up by hand, in the page list)
+  for (const { mff, figs } of later) {
+    const now = figureList(app.view.state.doc).filter((f) => figs.some((g) => g.attrs.id === f.attrs.id));
+    if (!now.length) continue;
+    await replaceFigureFile(app, now[0].pos, { path: mff, targets: now, title: `Link to ${baseName(mff)}`, action: "Link",
+      done: (n, file) => `${plural(n, "figure")} linked to ${file}: ${n === 1 ? "it follows" : "they follow"} the mosaic document as it’s saved` });
+  }
+  return { linked: rowsAll, matched: later.length };
 }

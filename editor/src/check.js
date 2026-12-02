@@ -213,6 +213,15 @@ export function checkDocument(c) {
     for (const file of edited) add("note", `${file} was changed after prose made it, so prose leaves it as it is.`);
     if (!ls.mosaic) add("note", "mosaic’s command line wasn’t found (or is older than its --journal option), so prose can’t check or relabel the figures’ panel labels.");
   }
+  // Figures placed as an exported PDF with their mosaic document beside them (c.linkable: mosaicfigs.js):
+  // linked to the document, they follow it as mosaic saves it
+  const links = c.linkable || [];
+  if (links.length) {
+    const docs = [...new Set(links.map((f) => baseName(f.mosaic)))];
+    const one = links.length === 1;
+    add("note", `${one ? "A figure is placed from an exported PDF whose mosaic document is" : `${links.length} figures are placed from exported PDFs whose mosaic document${docs.length === 1 ? " is" : "s are"}`} beside ${one ? "it" : "them"} (${docs.join(", ")}). Linked to the mosaic document, ${one ? "it follows" : "they follow"} it each time mosaic saves it.`,
+      { pos: links[0].pos + 1, fix: { key: "linkMosaic", label: links.length === 1 ? "Link It" : "Link Them" } });
+  }
   if (formsOf(journal).extended) {
     const placed = supplementFigureCount(doc);
     const supp = placed || supplementaryFigures(doc).size;
