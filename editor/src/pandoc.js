@@ -17,6 +17,8 @@
 //   contents lists   Div.toc (kind=contents|figures|tables)
 //   alignment        Div.prose-align (align=left|center|right|justify) around a paragraph or heading
 //   chapters         Div.paper-chapter (link: its file and parts, as JSON) round a chapter from a paper
+//   left out         Span.leftout round text left out (Format ▸ Leave Out: leaveout.js), Div.leftout round a
+//                    whole block; saved only: the pages and exports (opts.leaveOut) leave them out
 //   code boxes       CodeBlock (lang as its class); one with tracked changes in it, Div.code-box
 //   tables           Div #tbl-x (source: the file it's linked to, as JSON) [Table, Div.table-notes
 //                    [Div.table-note #tn-x [Para [Span.tnote-label [Superscript], …]]]]; a note's
@@ -39,6 +41,7 @@ import { noteLabels, sortedNotes, noteStyle } from "./tablenotes.js";
 import { referencedNumbers, referencedGone } from "./numbering.js";
 import { portableTex } from "./mathtex.js";
 import { writtenOut } from "./figrefs.js";
+import { leftOut, allLeftOut, cutsOf, keptPieces, goneNode, markLeftOut } from "./leaveout.js";
 
 export const API_VERSION = [1, 23, 1];
 const XREF = /^(fig|tbl|eq|sfig|stbl|seq|sdata|snote|sec)-/;
@@ -58,7 +61,7 @@ export function textToInlines(text) {
   return out;
 }
 
-const WRAPPERS = ["link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
+const WRAPPERS = ["leftout", "link", "insertion", "deletion", "font", "size", "highlight", "color", "strong", "em", "underline", "strikeout", "smallcaps", "caps", "superscript", "subscript"];
 const PANDOC_NAME = {
   strong: "Strong", em: "Emph", underline: "Underline", strikeout: "Strikeout",
   smallcaps: "SmallCaps", superscript: "Superscript", subscript: "Subscript",
@@ -73,6 +76,8 @@ function chainFor(marks) {
     if (name === "link") {
       chain.push({ key: `link:${m.attrs.href}|${m.attrs.title || ""}`,
         make: (c) => ({ t: "Link", c: [attr(), c, [m.attrs.href, m.attrs.title || ""]] }) });
+    } else if (name === "leftout") {
+      chain.push({ key: "leftout", make: (c) => ({ t: "Span", c: [attr("", ["leftout"], []), c] }) });
     } else if (name === "insertion" || name === "deletion") {
       const kv = [];
       if (m.attrs.author) kv.push(["author", m.attrs.author]);
@@ -305,7 +310,10 @@ function inlinesOf(node, ctx, titleEnd = 0, panels = null) {
       leaves.push({ chain: [], items: [...[].concat(commentMarker("start", id, ctx)), ...[].concat(commentMarker("end", id, ctx))] });
     }
   };
-  node.forEach((child, offset) => {
+  // (the pages and exports: what's left out not there, nor the space it would leave doubled: leaveout.js)
+  const kept = ctx.leaveOut ? keptPieces(node, cutsOf(node)) : null;
+  const each = kept ? (fn) => { for (const [c, off] of kept) fn(c, off); } : (fn) => node.forEach(fn);
+  each((child, offset) => {
     flushDetached(offset);
     if (!child.isText || !det.length || det[0].offset >= offset + child.text.length) { visit(child, offset); return; }
     let at = offset, rest = child.text;
@@ -363,11 +371,12 @@ function marker(id) {
 }
 
 // Text of a block for finding where a page starts inside it, with each character's position
-function blockText(node, pos) {
+function blockText(node, pos, ctx = null) {
   const chars = [], positions = [];
   const add = (s, p) => { for (let i = 0; i < s.length; i++) { chars.push(s[i]); positions.push(p + i); } };
   node.descendants((child, offset) => {
     const p = pos + 1 + offset;
+    if (ctx && ctx.leaveOut && leftOut(child)) return false;   // (not on the pages)
     if (child.isText) add(child.text, p);
     else if (child.isInline) add(" ", p);
     else if (child.isTextblock && chars.length) add(" ", p);
@@ -392,7 +401,7 @@ function noteLabelInline(label, ctx) {
 
 // A table's notes: general ones first, then by letter, each its letter first
 function notesToPandoc(notes, ctx) {
-  return { t: "Div", c: [attr("", ["table-notes"]), sortedNotes(notes, ctx.tnotes).map((n) => {
+  return { t: "Div", c: [attr("", ["table-notes"]), sortedNotes(notes, ctx.tnotes).filter((n) => !(ctx.leaveOut && allLeftOut(n))).map((n) => {
     const label = ctx.tnotes.label(n.attrs.id) || "";
     const lead = label ? [{ t: "Span", c: [attr("", ["tnote-label"]), [noteLabelInline(label, ctx)]] }] : [];
     return { t: "Div", c: [attr(n.attrs.id || "", ["table-note"]), [{ t: "Para", c: [...lead, ...inlinesOf(n, ctx)] }]] };
@@ -436,11 +445,13 @@ function tableToPandoc(node, ctx, pos = null) {
 
 // One block (and, when rendering, its marker before it); pos is where the block starts
 function blockToPandoc(node, pos, ctx, tight = false) {
+  // (left out: not on the pages or in an export, nor a list or quote left with nothing in it)
+  if (ctx.leaveOut && (leftOut(node) || (node.isTextblock && allLeftOut(node)) || (!node.isLeaf && !node.inlineContent && goneNode(node)))) return [];
   const out = [];
   const textlike = node.isTextblock || ["figure", "math_display", "table_figure", "page_break", "toc", "data_file", "supplement_link"].includes(node.type.name);
   if (ctx.markers && textlike) {
     out.push(marker(pos));
-    ctx.blocks.push({ id: pos, ...blockText(node, pos) });
+    ctx.blocks.push({ id: pos, ...blockText(node, pos, ctx) });
   }
   const kids = (n, base, tightKids = false) => {
     const blocks = [];
@@ -481,7 +492,8 @@ function blockToPandoc(node, pos, ctx, tight = false) {
     case "ordered_list": {
       const items = [];
       // (an item inserted or deleted whole: its blocks in one Div.insertion / Div.deletion)
-      node.forEach((item, offset) => items.push(trackedItem(item, kids(item, pos + 1 + offset, true))));
+      node.forEach((item, offset) => { if (!(ctx.leaveOut && goneNode(item))) items.push(trackedItem(item, kids(item, pos + 1 + offset, true))); });
+      if (!items.length) break;
       out.push(node.type.name === "bullet_list"
         ? { t: "BulletList", c: items }
         : { t: "OrderedList", c: [[node.attrs.start || 1, { t: "Decimal" }, { t: "Period" }], items] });
@@ -568,7 +580,15 @@ function blockToPandoc(node, pos, ctx, tight = false) {
     default:
       break;
   }
-  return trackedBlock(node, out, ctx);
+  return leftOutBlock(node, trackedBlock(node, out, ctx), ctx);
+}
+
+// A whole block left out (the mark on the block: a figure, table, equation), as saved: in a
+// Div.leftout (the pages' marker stays outside)
+function leftOutBlock(node, out, ctx) {
+  if (!leftOut(node) || node.isInline) return out;
+  const lead = ctx.markers && out.length && out[0].t === "RawBlock" ? [out[0]] : [];
+  return [...lead, { t: "Div", c: [attr("", ["leftout"], []), out.slice(lead.length)] }];
 }
 
 // A paragraph or heading aligned by hand: in a Div.prose-align with its alignment
@@ -632,6 +652,8 @@ export function docToPandoc(doc, meta = {}, opts = {}) {
     part: opts.part || null, abbrevAt: opts.abbrevAt || null, abbrevList: opts.abbrevList || null,
     // (each legend's title marked for the filter: the pages' and exports', not a saved document's)
     legendTitles: !!opts.legendTitles,
+    // (what's left out, left out: the pages' and exports', not a saved document's: leaveout.js)
+    leaveOut: !!opts.leaveOut,
     // (table notes' letters, or the journal's symbols: tablenotes.js)
     tnotes: noteLabels(doc, opts.tableNotes || noteStyle()) };
   const pmeta = {};
@@ -689,7 +711,7 @@ export function docToPandoc(doc, meta = {}, opts = {}) {
       const nodes = [];
       child.forEach((p) => nodes.push(p));
       // (a structured abstract for a journal that prints a plain one: its headings left out, one paragraph)
-      for (const p of (opts.plainAbstract ? plainAbstract(nodes) : nodes)) paras.push({ t: "Para", c: inlinesOf(p, ctx) });
+      for (const p of (opts.plainAbstract ? plainAbstract(nodes) : nodes)) if (!(ctx.leaveOut && allLeftOut(p))) paras.push({ t: "Para", c: inlinesOf(p, ctx) });
       pmeta.abstract = { t: "MetaBlocks", c: paras };
     } else if (ctx.part === "supplement" && child.type.name !== "supplement") {
       // (only the supplement)
@@ -830,6 +852,8 @@ function inlineNodes(inls, ctx, marks = Mark.none) {
           ctx.open.add(id);
         } else if (classes.includes("comment-end")) {
           ctx.open.delete(markerId());
+        } else if (classes.includes("leftout")) {
+          wrap(content, "leftout");   // (Format ▸ Leave Out: leaveout.js)
         } else if (classes.includes("insertion") || classes.includes("deletion")) {
           const name = classes.includes("insertion") ? "insertion" : "deletion";
           const sid = kvGet(kv, "sid");
@@ -984,6 +1008,8 @@ function blockNodes(el, ctx) {
       return [tableNode(el, ctx)];
     case "Div": {
       const [[id, classes, kv], blocks] = el.c;
+      // (a whole block left out: Format ▸ Leave Out, leaveout.js)
+      if (classes.includes("leftout")) return blocks.flatMap((b) => blockNodes(b, ctx)).map(markLeftOut);
       if (classes.includes("insertion") || classes.includes("deletion")) {
         const name = classes.includes("insertion") ? "insertion" : "deletion";
         const kvs = Object.fromEntries(kv || []);

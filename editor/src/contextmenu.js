@@ -20,6 +20,7 @@ import { cardSelection, messageText } from "./cardcopy.js";
 import { copyText } from "./resubmit.js";
 import { replaceFigureFile, linkToMosaic, linkable } from "./mosaicfigs.js";
 import { prevWord } from "./grammarcore.js";
+import { leaveOutLabel } from "./leaveout.js";
 
 export { wordAt };
 
@@ -107,6 +108,9 @@ export class ContextMenu {
     this.close();
     const { app } = this, view = app.view;
     const at = view.posAtCoords({ left: e.clientX, top: e.clientY });
+    // (a selection made before the click and clicked inside: Leave Out acts on it, else on the paragraph)
+    const was = view.state.selection;
+    const inSelection = !was.empty && !!at && at.pos >= was.from && at.pos <= was.to;
     // A figure: select it (its picture or its size note, not its caption)
     const figEl = e.target.closest && e.target.closest(".prose-figure");
     let figPos = null;
@@ -271,6 +275,16 @@ export class ContextMenu {
       items.push({ label: "Remove Link", run: () => view.dispatch(view.state.tr.removeMark(link.from, link.to, schema.marks.link)) });
     } else if (figPos === null) {
       items.push({ label: "Link…", keys: "⌘K", run: () => app.run("insertLink") });
+    }
+    // Leave Out / Put Back In (leaveout.js): the selection, the figure clicked, else the paragraph
+    const loAt = !inSelection && figPos === null && at ? TextSelection.near(state.doc.resolve(at.pos)) : null;
+    const lo = leaveOutLabel(loAt ? state.apply(state.tr.setSelection(loAt)) : state);
+    if (lo) {
+      sep();
+      items.push({ label: lo.label, keys: "⌘/", run: () => {
+        if (loAt) view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(Math.min(loAt.from, view.state.doc.content.size)))));
+        app.leaveOutNow(lo.out ? "putBack" : "toggle");
+      } });
     }
     if (inTable && !linkedTable) {
       sep();

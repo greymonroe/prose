@@ -87,6 +87,7 @@ import { figrefsPlugin, undoFigref, contextFor, convert as convertFigrefs, plan 
 import { flashPlugin, followRef, peelPanels, setPanels, centreDelta, FLASH_MS } from "./panelrefs.js";
 import { figureGuardPlugin, guardKey, ALLOW, lostReferences, repointChoices, repoint, tidyReferences, describeTidy, unlinkRefs } from "./lostrefs.js";
 import { drawnFigure, autosaveHint, updatedText, refreshBeside, linkable, labelsBeforeExport, replaceFigureFile, linkToMosaic } from "./mosaicfigs.js";
+import { linkableFigures } from "./replacemap.js";
 import { followRenamed } from "./supplement.js";
 import { typedAuthors, parseAuthors, authorParagraphs, abstractSection, abstractBox, abstractIntoBox, abstractIntoSection } from "./switching.js";
 import { parIndentPlugin } from "./parindent.js";
@@ -97,6 +98,7 @@ import { authorBlockPlugin, authorBlocks, authorsInText, findBlock, blockStyle, 
 import * as authorApp from "./authorapp.js";
 import { authorsHTML, attachAuthors, readAuthors, focusAuthors } from "./docinfo.js";
 import { coauthorEmails, emailsButton } from "./coauthoremails.js";
+import { leaveOutPlugin, leaveOutCommand, leaveOutState, withoutLeftOut, sourceOf } from "./leaveout.js";
 import { installCardCopy } from "./cardcopy.js";
 import { Slice, Fragment } from "prosemirror-model";
 import { MiniBar } from "./minibar.js";
@@ -575,6 +577,8 @@ export class App {
         blankHintPlugin(() => !this.path && !this.touched, { open: () => this.openPath(null) }),
         // (the title's words and characters under it while the cursor is in it: titlecount.js)
         titleCountPlugin(() => this.countLimits()),
+        // (text left out, Format ▸ Leave Out: a % in the margin beside it: leaveout.js)
+        leaveOutPlugin(),
       ],
     });
   }
@@ -867,6 +871,8 @@ export class App {
       // (History: ⌥⌘S Save Checkpoint…, ⇧⌘H History…; ⌥⌘H is the Mac's Hide Others)
       "Mod-Alt-s": run("saveCheckpoint"), "Mod-Shift-h": run("history"),
       "Mod-f": run("find"), "Mod-g": run("findNext"), "Mod-Shift-g": run("findPrevious"), "Ctrl-h": run("replace"),
+      // (Leave Out, and again to put it back: leaveout.js)
+      "Mod-/": run("leaveOut"),
     };
   }
 
@@ -884,6 +890,8 @@ export class App {
       bold: () => d(cmd.format.bold), italic: () => d(cmd.format.italic), underline: () => d(cmd.format.underline),
       strike: () => d(cmd.format.strike), superscript: () => d(cmd.format.superscript), subscript: () => d(cmd.format.subscript),
       clearFormatting: () => d(cmd.clearFormatting),
+      // (Format ▸ Leave Out, ⌘/ again puts it back; Put Back In: leaveout.js)
+      leaveOut: () => this.leaveOutNow("toggle"), putBackIn: () => this.leaveOutNow("putBack"),
       styleNormal: () => d(styleBy("normal")), styleTitle: () => d(styleBy("title")), styleH1: () => d(styleBy("h1")),
       styleH2: () => d(styleBy("h2")), styleH3: () => d(styleBy("h3")), styleQuote: () => d(styleBy("quote")),
       bullets: () => d(cmd.lists.bullets), numbers: () => d(cmd.lists.numbers), indent: () => d(cmd.lists.indent), outdent: () => d(cmd.lists.outdent),
@@ -999,6 +1007,25 @@ export class App {
     if (fn) return fn();
     console.warn("unknown command", name);
     return null;
+  }
+
+  // Leave Out (⌘/: the paragraph the cursor is in, or the selection; again, it's put back) and Put
+  // Back In: leaveout.js. The first time, what it does, in a line
+  leaveOutNow(how = "toggle") {
+    const v = this.view;
+    const was = leaveOutState(v.state);
+    const done = leaveOutCommand(how)(v.state, v.dispatch);
+    v.focus();
+    if (!done) {
+      this.flash(how === "putBack" || was === "out" ? "Nothing left out here to put back" : "Nothing here to leave out");
+      return false;
+    }
+    if (was === "in" && how !== "putBack" && !this.prefs.leaveOutTold) {
+      this.prefs.leaveOutTold = true;
+      call("prefs_set", { leaveOutTold: true }).catch(() => {});
+      this.flash(`Left out: it stays in your document but won't print or count. ${keyLabel("⌘/")} puts it back`, 7000);
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------------------------------
@@ -3347,15 +3374,28 @@ export class App {
 
   // Check for Submission (check.js): the issues, and their fixes
   checkIssues() {
-    const doc = this.view.state.doc;
+    // (what's left out isn't checked: leaveout.js; where each issue is, in the document itself)
+    const lo = withoutLeftOut(this.view.state.doc);
+    const issues = this.checkIssuesOf(lo);
+    if (lo.same) return issues;
+    for (const it of issues) {
+      if (typeof it.pos === "number") it.pos = lo.back(it.pos);
+      if (it.fix && typeof it.fix.pos === "number") it.fix = { ...it.fix, pos: lo.back(it.fix.pos) };
+    }
+    return issues;
+  }
+
+  checkIssuesOf(lo) {
+    const doc = lo.doc;
     let comments = 0;
     try { comments = this.comments.places().size; } catch { comments = 0; }
     // (what mosaic says comes later, and draws the pane again; what's known at once is used now)
     if (!this.labelStates || this.labelStates.key !== this.journal().key) this.refreshLabelStates();
     const ls = this.labelStates;
     return checkDocument({ doc, journal: { ...this.journal(), house_style: this.houseStyleNow() }, meta: this.meta, references: this.references, abbreviations: this.abbrevDefs(),
-      placeholders: new Set(this.info.placeholders || []), limits: this.limitCheck(doc), commentCount: comments, detachedComments: this.comments.detachedList(),
-      labels: ls && ls.key === this.journal().key ? ls : null, linkable: linkable(this), refHealth: this.refHealth || null, italics: this.italicLists(),
+      placeholders: new Set(this.info.placeholders || []), limits: this.limitCheck(doc), commentCount: comments,
+      detachedComments: lo.same ? this.comments.detachedList() : this.comments.detachedList().map((d) => ({ ...d, pos: lo.map(d.pos) })).filter((d) => d.pos !== null),
+      labels: ls && ls.key === this.journal().key ? ls : null, linkable: lo.same ? linkable(this) : linkableFigures(doc, this.mffBeside), refHealth: this.refHealth || null, italics: this.italicLists(),
       letter: this.journal().letter ? { journal: this.info.journals[this.settings.forJournal] || null, letterhead: !!(this.prefs.letterhead || {}).name } : null });
   }
 
@@ -7372,6 +7412,7 @@ export class App {
   wordCount(doc) {
     let words = 0;
     doc.descendants((n) => {
+      if (n.marks.some((m) => m.type.name === "leftout")) return false;   // (left out: leaveout.js)
       if (n.isText && !n.marks.some((m) => m.type.name === "deletion")) words += (n.text.match(/\S+/g) || []).length;
       return true;
     });
@@ -7555,7 +7596,10 @@ export class App {
           R("Align Left", "alignLeft", "alignLeft", { keys: "⌘L", title: `Align Left (${keyLabel("⌘L")}; in a figure legend, ${keyLabel("⌘L")} puts in the next panel label)`, active: (s) => cmd.currentAlign(s, this.documentAlign()) === "left" }),
           R("Center", "alignCenter", "alignCenter", { keys: "⌘E", active: (s) => cmd.currentAlign(s, this.documentAlign()) === "center" }),
           R("Align Right", "alignRight", "alignRight", { keys: "⌘R", active: (s) => cmd.currentAlign(s, this.documentAlign()) === "right" }),
-          R("Justify", "alignJustify", "alignJustify", { keys: "⌘J", active: (s) => cmd.currentAlign(s, this.documentAlign()) === "justify" })] },
+          R("Justify", "alignJustify", "alignJustify", { keys: "⌘J", active: (s) => cmd.currentAlign(s, this.documentAlign()) === "justify" }),
+          // (Leave Out: leaveout.js; lit on text that's left out, where it puts it back)
+          R("Leave Out", "leaveOut", "leaveOut", { keys: "⌘/", title: "Leave out the paragraph (or the selection): it stays in your document, in grey, but doesn't print, export or count. Again to put it back",
+            active: (s) => leaveOutState(s) === "out" })] },
         { name: "Styles", items: [{ type: "gallery", styles: cmd.styles.map((s) => ({ ...s, keys: { normal: "⇧⌘N", h1: "⌥⌘1", h2: "⌥⌘2", h3: "⌥⌘3" }[s.id] })),
           run: (s) => { s.run(st(), this.view.dispatch); this.view.focus(); }, current: (state) => cmd.currentStyle(state), look: () => this.galleryLooks() }] },
       ] },
@@ -7826,6 +7870,8 @@ export class App {
         { title: "Highlight", items: [{ title: "No Color", action: "noHighlight" }, "-", ...HIGHLIGHTS.map(([k, label]) => ({ title: label, action: `highlight_${k}` }))] },
         { title: "Font Color", items: [{ title: "Automatic", action: "autoColor" }, "-", ...FONT_COLORS.map(([hex, label]) => ({ title: label, action: `color_${hex}` }))] },
         { title: "Clear Formatting", action: "clearFormatting" }, { title: "Font for Whole Document…", action: "wholeFont" }, "-",
+        // (text kept but not printed or counted: leaveout.js)
+        { title: "Leave Out", action: "leaveOut", keys: "⌘/" }, { title: "Put Back In", action: "putBackIn" }, "-",
         { title: "Normal", action: "styleNormal", keys: "⇧⌘N" }, { title: "Title", action: "styleTitle" },
         { title: "Heading 1", action: "styleH1", keys: "⌥⌘1" }, { title: "Heading 2", action: "styleH2", keys: "⌥⌘2" }, { title: "Heading 3", action: "styleH3", keys: "⌥⌘3" },
         { title: "Quote", action: "styleQuote" }, "-",

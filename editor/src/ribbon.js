@@ -19,6 +19,8 @@ const tip = (el, name, keys = "", desc = "") => {
 export const ICONS = {
   check: '<svg viewBox="0 0 24 24"><rect x="5" y="4.5" width="14" height="16.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M9 3.5h6v3H9z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8.5 13.2l2.5 2.5 4.6-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
   package: '<svg viewBox="0 0 24 24"><path d="M4 7.5l8-4 8 4v9l-8 4-8-4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M4 7.5l8 4 8-4M12 11.5v9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+  // (Leave Out: leaveout.js)
+  leaveOut: '<span style="font-size:13.5px;font-weight:600;font-family:var(--ui)">%</span>',
   bold: '<b>B</b>', italic: '<i style="font-family:Georgia,serif">I</i>', underline: '<u>U</u>', strike: '<s>S</s>',
   // (in a span: in the button's flex box the 2 wouldn't be raised or lowered)
   superscript: '<span>x<sup>2</sup></span>', subscript: '<span>x<sub>2</sub></span>',
