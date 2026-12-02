@@ -3060,6 +3060,165 @@ def submission_package(ws, variants: dict, settings: dict, references: list, fol
     return {**got, "path": folder}
 
 
+def _pattern_name(pattern: str, n: int, surname: str = "") -> str:
+    """A file name from a pattern: {n} the number, {surname} the first author's family name (a pattern
+    without {n} gets the number at its end, so no two files share a name)."""
+    pattern = pattern or "Fig{n}"
+    if "{n}" not in pattern:
+        pattern += "{n}"
+    return _safe_name(pattern.replace("{n}", str(n)).replace("{surname}", surname))
+
+
+def _figure_ext(plan: dict, src: str) -> str:
+    """A figure file's type: the vector PDF where the journal takes PDFs and the figure is one, else a TIFF."""
+    return ".pdf" if fmt_ok_pdf(plan) and str(src).lower().endswith(".pdf") else ".tif"
+
+
+def package_inventory(variants: dict) -> dict:
+    """What the package's file names depend on in the document's versions (the variants the editor
+    sends): the figures' sources (a PDF stays a PDF where the journal takes them), Nature's Extended
+    Data figures', the supplement's figures' by id, and which versions there are. Small: the
+    Submission Package's dialog asks for it once and lists the files from it (package_manifest)."""
+    supp = variants.get("supplement")
+    supp_figures = {}
+    for fig in _figure_elements(supp) if supp else []:
+        img = _first_image(fig)
+        if fig["c"][0][0]:
+            supp_figures[fig["c"][0][0]] = img["c"][2][0] if img else None
+    return {
+        "figures": [img["c"][2][0] for img in _figures_in_use(variants["clean"])] if variants.get("clean") else [],
+        "extended": [img["c"][2][0] for img in _figures_in_use(variants["extended"])] if variants.get("extended") else [],
+        "supp_figures": supp_figures, "supplement": bool(supp),
+        **{k: bool(variants.get(k)) for k in ("marked", "marked_pdf", "blinded", "title_page", "legends", "cover_letter")},
+    }
+
+
+def package_manifest(plan: dict, inv: dict) -> list[dict]:
+    """The package's files in order, as _package_files writes them (and the Submission Package's dialog
+    lists them first, so the two can't differ): [{"name", "what", "kind", "group" (a run of one kind,
+    figures, tables, data…), "step" (its progress label), and what the writer needs}]; "Read me.txt"
+    comes after them. plan: as _package_files; inv: package_inventory's."""
+    out: list[dict] = []
+
+    def add(name: str, what: str, kind: str, step: str, group: str | None = None, **kw) -> None:
+        out.append({"name": name, "what": what, "kind": kind, "step": step, "group": group, **kw})
+    mode = plan.get("figures", "embedded")
+    separate = mode == "separate"
+    as_files = mode in ("separate", "both")
+    pdf_embedded = bool(plan.get("pdf_embedded"))
+    review = bool(plan.get("review_copy", True))
+
+    def what_main(fmt: str | None) -> str:
+        if separate and not (fmt == "pdf" and pdf_embedded):
+            figs = ", its figures as files of their own and their legends after the references"
+        else:
+            figs = ", its figures in it" + (" and as files of their own" if as_files else "")
+        return "the manuscript" + (", without the authors (double-anonymised review)" if inv.get("blinded") else "") + figs \
+            + (", lines numbered and double-spaced" if review else "")
+    # 1. The manuscript, in each format chosen
+    for fmt in plan["formats"]:
+        if fmt == "pdf":
+            add("Manuscript.pdf", what_main("pdf"), "manuscript", "The manuscript as a PDF", fmt="pdf")
+        elif fmt == "docx":
+            add("Manuscript.docx", what_main("docx"), "manuscript", "The manuscript in Word", fmt="docx")
+        elif fmt == "latex":
+            add("Manuscript (LaTeX).zip", "the manuscript in the journal's LaTeX template, with its figures and references", "manuscript",
+                "The manuscript in LaTeX", fmt="latex")
+    # 2. A revision's marked-up copy: the changes shown
+    if inv.get("marked"):
+        add("Manuscript (tracked changes).docx", "the manuscript with this revision's changes shown (Word's Track Changes)", "marked", "The marked-up copy")
+    if inv.get("marked_pdf"):
+        add("Manuscript (changes shown).pdf", "the manuscript with this revision's changes shown (insertions in blue, deletions struck), "
+            "lines numbered: what the response's line numbers can point to", "marked_pdf", "The marked-up copy as a PDF")
+    # 3. The authors on a page of their own (double-anonymised review)
+    if inv.get("title_page"):
+        add("Title page.docx", "the title, the authors and their affiliations, and what the blinded manuscript leaves out", "title_page", "The title page")
+    # 3b. The Supplementary Information, a file of its own (or each item one: PLOS's S1_Fig, GSA's
+    # Figure S1), its figures as files of their own too where asked, its long tables and data files
+    supp_title = plan.get("supplement_title") or "Supplementary Information"
+    items = plan.get("supplement_items") or {}
+    each = bool(plan.get("supplement_files") == "each" and plan.get("supplement_items"))
+    supp_formats = (plan.get("supplement_formats") or ["pdf"]) if inv.get("supplement") and not each else []
+    split = plan.get("supplement_figures") in ("too", "legends") and bool(supp_formats) and bool(plan.get("supplement_figure_files"))
+    legends_only = split and plan.get("supplement_figures") == "legends"
+    sfigs = inv.get("supp_figures") or {}
+    holds = ("its figures' legends (the figures are files of their own), tables, notes" if legends_only
+             else "its figures (also files of their own), tables, notes" if split else "its figures, tables, notes")
+    for fmt in supp_formats:
+        add(f"{_safe_name(supp_title)}.{'docx' if fmt == 'docx' else 'pdf'}", f"the {supp_title.lower()}: {holds} and the references they cite",
+            "supplement", f"The {supp_title}", fmt=fmt)
+    if split:
+        for f in plan["supplement_figure_files"]:
+            src = sfigs.get(f["id"])
+            if src:
+                add(_safe_name(f["name"]) + _figure_ext(plan, src),
+                    f"{f['label']} ({'its legend is' if legends_only else 'also'} in the {supp_title})", "supp_figure", f["label"], "supp_figure", id=f["id"])
+    if each:
+        for f in items.get("figures", []):
+            src = sfigs.get(f["id"])
+            if src:
+                add(_safe_name(f["name"]) + _figure_ext(plan, src), f"{f['label']} (its legend is in the manuscript)", "supp_figure", f["label"], "supp_figure", id=f["id"])
+        for i, t in enumerate(items.get("tables", [])):
+            add(_safe_name(t["name"]) + ".xlsx", f"{t['label']}" + (f": {t['title']}" if t.get("title") else "") + " (a spreadsheet)",
+                "table", "The supplementary tables", "supp_table", rows=("supplement_items", i))
+        for n, note in enumerate(items.get("notes", [])):
+            add(_safe_name(note["name"]) + ".pdf", f"{note['label']}", "note", f"{note['label']}", "note", index=n)
+    for i, t in enumerate(plan.get("large_tables") or []):
+        add(_safe_name(t["name"]) + ".xlsx", f"{t['label']}" + (f": {t['title']}" if t.get("title") else "") + " (a spreadsheet: too long for the supplement's pages)",
+            "table", "The long supplementary tables", "supp_table", rows=("large_tables", i))
+    for i, t in enumerate(plan.get("table_files") or []):
+        add(_safe_name(t["name"]) + ".xlsx", f"{t['label']}" + (f": {t['title']}" if t.get("title") else "") + f" (a spreadsheet; also in the {supp_title})",
+            "table", "The supplementary tables as spreadsheets", "supp_table", rows=("table_files", i))
+    for i, d in enumerate(plan.get("data_files") or []):
+        ext = os.path.splitext(d.get("name") or d["asset"])[1]
+        add(_safe_name(d.get("file") or d["label"]) + ext, f"{d['label']}" + (f": {d['title']}" if d.get("title") else "") + (f" (was {d['name']})" if d.get("name") else ""),
+            "data", "The data files", "data", index=i)
+    if inv.get("legends"):
+        add("Supporting Information legends.docx", "the supplementary items' full legends", "legends", "The supplementary legends")
+    if plan.get("guide") and (supp_formats or plan.get("data_files")):
+        # (Nature's SIGuide: each supplementary file with its title)
+        lines = ["# Supplementary Information guide", ""]
+        for e in out:
+            if e["kind"] == "supplement" or e["kind"] == "data":
+                lines += [f"**{e['name']}**: {e['what']}", ""]
+        add("SIGuide.docx", "the list of supplementary files with their titles, as Nature asks", "guide", "The Supplementary Information guide", lines=lines)
+    # Nature's Extended Data figures as files of their own (their legends are in the manuscript)
+    ext_names = plan.get("extended_naming") or "Extended Data Fig{n}"
+    for n, src in enumerate(inv.get("extended") or [], 1):
+        add(_pattern_name(ext_names, n) + _figure_ext(plan, src), f"Extended Data figure {n} (its legend is in the manuscript)", "extended",
+            f"Extended Data figure {n} of {len(inv['extended'])}", "extended", n=n)
+    # 4. The figures, one file each, named as the journal asks
+    if as_files:
+        surname = re.sub(r"[^\w-]", "", plan.get("surname") or "") or "Author"
+        dpi = int(plan.get("dpi", 600))
+        figs = inv.get("figures") or []
+        for n, src in enumerate(figs, 1):
+            ext = _figure_ext(plan, src)
+            add(_pattern_name(plan.get("naming", "Fig{n}"), n, surname) + ext,
+                f"figure {n}" + (" (vector PDF: its text still text)" if ext == ".pdf" else f" (TIFF, {dpi} dpi)"), "figure",
+                f"Figure {n} of {len(figs)}", "figure", n=n)
+    # 4b. The cover letter (File ▸ Cover Letter…)
+    if inv.get("cover_letter"):
+        add("Cover letter.pdf", "the cover letter", "cover_letter", "The cover letter")
+    # (no two files with one name: a pattern can make the same one twice, and a Mac's folders don't
+    # tell capitals apart)
+    taken = {"read me.txt"}
+    for e in out:
+        base, ext = os.path.splitext(e["name"])
+        name, k = e["name"], 2
+        while name.lower() in taken:
+            name, k = f"{base} ({k}){ext}", k + 1
+        e["name"] = name
+        taken.add(name.lower())
+    return out
+
+
+def package_preview(plan: dict, inv: dict) -> list[dict]:
+    """The package's files as the dialog lists them: [{"name", "what", "group"}], the Read me last."""
+    return [{"name": e["name"], "what": e["what"], "group": e["group"]} for e in package_manifest(plan, inv)] \
+        + [{"name": "Read me.txt", "what": "what's in the folder, what else to upload, and what to look at", "group": None}]
+
+
 def _package_files(ws, variants: dict, settings: dict, references: list, folder: str, plan: dict,
                    progress: Progress) -> dict:
     """The package's files in folder (made here). plan: {"stage": "first" | "revision", "formats":
@@ -3068,201 +3227,124 @@ def _package_files(ws, variants: dict, settings: dict, references: list, folder:
     when the others don't), "figure_format": "pdf" | "tif", "dpi", "naming" ("Fig{n}", "{surname}_Fig{n}"),
     "surname" (the first author's), "max_mb" (each figure file's limit), "tables": "text" | "end",
     "also" (what else to upload), "from" ("unconfirmed" rules), "journal": its name, "checks": what
-    Check for Submission still finds, ["Error: …", "Warning: …"], listed in the Read me}. Returns
-    {"path": folder, "files": [names], "notes": [what to look at]}."""
+    Check for Submission still finds, ["Error: …", "Warning: …"], listed in the Read me}. The
+    supplement: "supplement_title", "supplement_formats", "supplement_files" ("one" | "each"),
+    "supplement_items" (each's {figures, tables, notes}), "large_tables", "data_files", "guide",
+    "extended_naming"; and (all optional) "supplement_figures": "in" (the default) | "too" (its
+    figures as files of their own as well) | "legends" (as files, only their legends left in it), with
+    "supplement_figure_files" [{id, label, name}]; "table_files" (each supplementary table also as a
+    spreadsheet); "changed": what was chosen against the journal's rules, for the Read me. The files
+    and their names: package_manifest. Returns {"path": folder, "files": [names], "notes": [what to
+    look at]}."""
     os.makedirs(folder, exist_ok=True)
     files: list[tuple[str, str]] = []
     notes: list[str] = []
-    mode = plan.get("figures", "embedded")
-    separate = mode == "separate"                  # the manuscript without its figures
-    as_files = mode in ("separate", "both")        # the figures as files of their own
+    separate = plan.get("figures", "embedded") == "separate"
     pdf_embedded = bool(plan.get("pdf_embedded"))
     review = bool(plan.get("review_copy", True))
     journal = plan.get("journal", "")
+    inv = package_inventory(variants)
+    entries = package_manifest(plan, inv)
 
-    def without_figures(fmt: str | None) -> bool:
-        return separate and not (fmt == "pdf" and pdf_embedded)
-
-    def prepared(doc: dict, fmt: str | None = None) -> dict:
+    def prepared(doc: dict, fmt: str | None = None, figures: str | None = None) -> dict:
         d = copy.deepcopy(doc)
         meta = d.setdefault("meta", {})
-        if without_figures(fmt):
-            meta["prose-figures"] = {"t": "MetaString", "c": "separate"}
-        if plan.get("tables") == "end":
+        if figures or (separate and not (fmt == "pdf" and pdf_embedded)):
+            meta["prose-figures"] = {"t": "MetaString", "c": figures or "separate"}
+        if plan.get("tables") == "end" and not figures:
             meta["prose-tables"] = {"t": "MetaString", "c": "end"}
         return d
 
-    blinded = variants.get("blinded")
-    main = blinded or variants["clean"]
+    main = variants.get("blinded") or variants["clean"]
     s = {**settings, "submission": review}
-    figures = _figures_in_use(variants["clean"]) if as_files else []
+    plain = {**settings, "submission": False}
+    figures = _figures_in_use(variants["clean"]) if any(e["kind"] == "figure" for e in entries) else []
     extended = _figures_in_use(variants["extended"]) if variants.get("extended") else []
-    each = plan.get("supplement_files") == "each" and plan.get("supplement_items")
-    supp_formats = (plan.get("supplement_formats") or ["pdf"]) if variants.get("supplement") and not each else []
-    items = plan.get("supplement_items") or {}
-    steps = len(plan["formats"]) + (1 if variants.get("marked") else 0) + (1 if variants.get("title_page") else 0) + len(figures) \
-        + len(supp_formats) + len(extended) + (1 if plan.get("data_files") else 0) \
-        + (len(items.get("figures", [])) + len(items.get("notes", [])) + 1 if each else 0) + (1 if plan.get("large_tables") else 0)
-    done = 0
+    sfigs = {f["c"][0][0]: f for f in _figure_elements(variants["supplement"])} if variants.get("supplement") else {}
+    # (the supplement with only its figures' legends, where they go as files of their own)
+    supp_figures = "legends" if plan.get("supplement_figures") == "legends" and any(e["kind"] == "supp_figure" for e in entries) else None
+    fmt_fig, dpi = plan.get("figure_format", "pdf"), int(plan.get("dpi", 600))
+    max_mb = plan.get("max_mb")
+    steps = max(1, len(entries))
 
-    def step(label: str) -> Progress:
+    def step(n: int, label: str) -> Progress:
         """The next step, with its share of the bar (an export in it moves within that share)."""
-        nonlocal done
-        lo, hi = 0.98 * done / max(1, steps), 0.98 * (done + 1) / max(1, steps)
+        lo, hi = 0.98 * n / steps, 0.98 * (n + 1) / steps
         progress.begin(label, lo, hi)
-        done += 1
         return progress.within(lo, hi, f"{label}: ")
 
-    def what_main(fmt: str | None) -> str:
-        if without_figures(fmt):
-            figs = ", its figures as files of their own and their legends after the references"
-        else:
-            figs = ", its figures in it" + (" and as files of their own" if as_files else "")
-        return "the manuscript" + (", without the authors (double-anonymised review)" if blinded else "") + figs \
-            + (", lines numbered and double-spaced" if review else "")
-    # 1. The manuscript, in each format chosen
-    for fmt in plan["formats"]:
-        if fmt == "pdf":
-            p = step("The manuscript as a PDF")
-            export_pdf(ws, prepared(main, "pdf"), s, references, os.path.join(folder, "Manuscript.pdf"), p)
-            files.append(("Manuscript.pdf", what_main("pdf")))
-        elif fmt == "docx":
-            p = step("The manuscript in Word")
-            path = os.path.join(folder, "Manuscript.docx")
-            export_docx(ws, prepared(main, "docx"), s, references, path, p)   # (a review copy: Submission Version, s)
-            files.append(("Manuscript.docx", what_main("docx")))
-        elif fmt == "latex":
-            p = step("The manuscript in LaTeX")
-            export_latex(ws, prepared(main, "latex"), s, references, os.path.join(folder, "Manuscript (LaTeX).zip"), build_pdf=False, progress=p)
-            files.append(("Manuscript (LaTeX).zip", "the manuscript in the journal's LaTeX template, with its figures and references"))
-        progress.check()
-    # 2. A revision's marked-up copy: the changes shown
-    if variants.get("marked"):
-        p = step("The marked-up copy")
-        path = os.path.join(folder, "Manuscript (tracked changes).docx")
-        export_docx(ws, prepared(variants["marked"]), s, references, path, p)
-        files.append(("Manuscript (tracked changes).docx", "the manuscript with this revision's changes shown (Word's Track Changes)"))
-    if variants.get("marked_pdf"):
-        path = os.path.join(folder, "Manuscript (changes shown).pdf")
-        export_pdf(ws, prepared(variants["marked_pdf"], "pdf"), s, references, path)
-        files.append(("Manuscript (changes shown).pdf", "the manuscript with this revision's changes shown (insertions in blue, deletions struck), lines numbered: what the response's line numbers can point to"))
-    # 3. The authors on a page of their own (double-anonymised review)
-    if variants.get("title_page"):
-        p = step("The title page")
-        export_docx(ws, variants["title_page"], {**settings, "submission": False}, references, os.path.join(folder, "Title page.docx"), p)
-        files.append(("Title page.docx", "the title, the authors and their affiliations, and what the blinded manuscript leaves out"))
-    # 3b. The Supplementary Information, a file of its own (its references the ones it cites, never
-    # line-numbered), its data files named as the journal names them, and Nature's Extended Data
-    # figures as files of their own (their legends are in the manuscript)
-    supp_title = plan.get("supplement_title") or "Supplementary Information"
-    for fmt in supp_formats:
-        p = step(f"The {supp_title}")
-        name = f"{_safe_name(supp_title)}.{'docx' if fmt == 'docx' else 'pdf'}"
-        if fmt == "docx":
-            export_docx(ws, variants["supplement"], {**settings, "submission": False}, references, os.path.join(folder, name), p)
-        else:
-            export_pdf(ws, variants["supplement"], {**settings, "submission": False}, references, os.path.join(folder, name), p)
-        files.append((name, f"the {supp_title.lower()}: its figures, tables, notes and the references they cite"))
-        progress.check()
-    if each:
-        # (each item a file of its own, as the journal takes them: PLOS's S1_Fig, GSA's Figure S1)
-        sfigs = {f["c"][0][0]: f for f in _figure_elements(variants["supplement"])}
-        for f in items.get("figures", []):
-            step(f"{f['label']}")
-            fig = sfigs.get(f["id"])
-            img = _first_image(fig) if fig else None
-            if img is None:
-                continue
-            kv = dict(img["c"][0][2])
-            src = img["c"][2][0]
-            ext = ".pdf" if fmt_ok_pdf(plan) and src.lower().endswith(".pdf") else ".tif"
-            name = _safe_name(f["name"]) + ext
-            figure_file(ws, src, kv, "pdf" if ext == ".pdf" else "tif", int(plan.get("dpi", 600)), os.path.join(folder, name))
-            files.append((name, f"{f['label']} (its legend is in the manuscript)"))
-            progress.check()
-        step("The supplementary tables")
-        for t in items.get("tables", []):
-            name = _safe_name(t["name"]) + ".xlsx"
-            xlsx.write(os.path.join(folder, name), t["rows"], sheet=t["label"])
-            files.append((name, f"{t['label']}" + (f": {t['title']}" if t.get("title") else "") + " (a spreadsheet)"))
-        for n, note in enumerate(items.get("notes", [])):
-            p = step(f"{note['label']}")
-            name = _safe_name(note["name"]) + ".pdf"
-            export_pdf(ws, variants["notes"][n], {**settings, "submission": False}, references, os.path.join(folder, name), p)
-            files.append((name, f"{note['label']}"))
-            progress.check()
-    if plan.get("large_tables"):
-        step("The long supplementary tables")
-        for t in plan["large_tables"]:
-            name = _safe_name(t["name"]) + ".xlsx"
-            xlsx.write(os.path.join(folder, name), t["rows"], sheet=t["label"])
-            files.append((name, f"{t['label']}" + (f": {t['title']}" if t.get("title") else "") + " (a spreadsheet: too long for the supplement's pages)"))
-    if plan.get("data_files"):
-        step("The data files")
-        for d in plan["data_files"]:
-            src = ws.asset_path(d["asset"])
-            ext = os.path.splitext(d.get("name") or d["asset"])[1]
-            name = _safe_name(d.get("file") or d["label"]) + ext
-            shutil.copyfile(src, os.path.join(folder, name))
-            files.append((name, f"{d['label']}" + (f": {d['title']}" if d.get("title") else "") + (f" (was {d['name']})" if d.get("name") else "")))
-    if variants.get("legends"):
-        name = "Supporting Information legends.docx"
-        export_docx(ws, variants["legends"], {**settings, "submission": False}, references, os.path.join(folder, name))
-        files.append((name, "the supplementary items' full legends"))
-    if plan.get("guide") and (supp_formats or plan.get("data_files")):
-        # (Nature's SIGuide: each supplementary file with its title)
-        lines = ["# Supplementary Information guide", ""]
-        for name, what in files:
-            if name.startswith(_safe_name(supp_title)) or any(name.startswith(_safe_name(d.get("file") or d["label"])) for d in plan.get("data_files") or []):
-                lines += [f"**{name}**: {what}", ""]
-        guide = os.path.join(folder, "SIGuide.docx")
-        pandoc_io.run(["-f", "markdown", "-t", "docx", "-o", guide], "\n".join(lines))
-        files.append(("SIGuide.docx", "the list of supplementary files with their titles, as Nature asks"))
-    for n, img in enumerate(extended, 1):
-        step(f"Extended Data figure {n} of {len(extended)}")
+    def figure_out(img: dict, name: str) -> str:
         kv = dict(img["c"][0][2])
-        src = img["c"][2][0]
-        ext = ".pdf" if fmt_ok_pdf(plan) and src.lower().endswith(".pdf") else ".tif"
-        name = (plan.get("extended_naming") or "Extended Data Fig{n}").format(n=n) + ext
-        figure_file(ws, src, kv, "pdf" if ext == ".pdf" else "tif", int(plan.get("dpi", 600)), os.path.join(folder, name))
-        files.append((name, f"Extended Data figure {n} (its legend is in the manuscript)"))
-        progress.check()
-    # 4. The figures, one file each, named as the journal asks
-    fmt, dpi = plan.get("figure_format", "pdf"), int(plan.get("dpi", 600))
-    naming = plan.get("naming", "Fig{n}")
-    surname = re.sub(r"[^\w-]", "", plan.get("surname") or "") or "Author"
-    max_mb = plan.get("max_mb")
-    for n, img in enumerate(figures, 1):
-        step(f"Figure {n} of {len(figures)}")
-        kv = dict(img["c"][0][2])
-        src = img["c"][2][0]
-        ext = ".pdf" if fmt == "pdf" and src.lower().endswith(".pdf") else ".tif"
-        name = naming.format(n=n, surname=surname) + ext
         out = os.path.join(folder, name)
-        figure_file(ws, src, kv, "pdf" if ext == ".pdf" else "tif", dpi, out)
-        files.append((name, f"figure {n}" + (" (vector PDF: its text still text)" if ext == ".pdf" else f" (TIFF, {dpi} dpi)")))
+        figure_file(ws, img["c"][2][0], kv, "pdf" if name.endswith(".pdf") else "tif", dpi, out)
         size = os.path.getsize(out) / 1e6
         if max_mb and size > max_mb:
-            notes.append(f"{name} is {size:.1f} MB, over {journal}\u2019s {max_mb:g} MB limit for a figure file"
-                         + (": a lower resolution makes it smaller." if ext == ".tif" else "."))
+            notes.append(f"{name} is {size:.1f} MB, over {journal}’s {max_mb:g} MB limit for a figure file"
+                         + (": a lower resolution makes it smaller." if name.endswith(".tif") else "."))
+        return out
+
+    for n, e in enumerate(entries):
+        p = step(n, e["step"])
+        kind, name = e["kind"], e["name"]
+        path = os.path.join(folder, name)
+        what = e["what"]
+        if kind == "manuscript":
+            if e["fmt"] == "pdf":
+                export_pdf(ws, prepared(main, "pdf"), s, references, path, p)
+            elif e["fmt"] == "docx":
+                export_docx(ws, prepared(main, "docx"), s, references, path, p)   # (a review copy: Submission Version, s)
+            else:
+                export_latex(ws, prepared(main, "latex"), s, references, path, build_pdf=False, progress=p)
+        elif kind == "marked":
+            export_docx(ws, prepared(variants["marked"]), s, references, path, p)
+        elif kind == "marked_pdf":
+            export_pdf(ws, prepared(variants["marked_pdf"], "pdf"), s, references, path, p)
+        elif kind == "title_page":
+            export_docx(ws, variants["title_page"], plain, references, path, p)
+        elif kind == "supplement":
+            # (its references the ones it cites, never line-numbered)
+            doc = prepared(variants["supplement"], figures=supp_figures) if supp_figures else variants["supplement"]
+            (export_docx if e["fmt"] == "docx" else export_pdf)(ws, doc, plain, references, path, p)
+        elif kind == "supp_figure":
+            img = _first_image(sfigs[e["id"]])
+            figure_out(img, name)
+        elif kind == "table":
+            key, i = e["rows"]
+            t = (plan["supplement_items"]["tables"] if key == "supplement_items" else plan[key])[i]
+            xlsx.write(path, t["rows"], sheet=t["label"])
+        elif kind == "note":
+            export_pdf(ws, variants["notes"][e["index"]], plain, references, path, p)
+        elif kind == "data":
+            shutil.copyfile(ws.asset_path(plan["data_files"][e["index"]]["asset"]), path)
+        elif kind == "legends":
+            export_docx(ws, variants["legends"], plain, references, path)
+        elif kind == "guide":
+            pandoc_io.run(["-f", "markdown", "-t", "docx", "-o", path], "\n".join(e["lines"]))
+        elif kind == "extended":
+            figure_out(extended[e["n"] - 1], name)
+        elif kind == "figure":
+            figure_out(figures[e["n"] - 1], name)
+        elif kind == "cover_letter":
+            # (its PDF, as the letter's own template typesets it)
+            got = export_letter_pdf(ws, variants["cover_letter"], {"journal": "cover_letter"}, [], path)
+            if got.get("typeset") == "typst":
+                what += " (typeset by prose's pages: Tectonic wasn't available)"
+            if variants.get("cover_letter_todo"):
+                notes.append(f"The cover letter still has {variants['cover_letter_todo']} highlighted paragraph{'s' if variants['cover_letter_todo'] > 1 else ''} to write.")
+        files.append((name, what))
         progress.check()
-    # 4b. The cover letter (File ▸ Cover Letter…): its PDF, as the letter's own template typesets it
-    if variants.get("cover_letter"):
-        progress.begin("The cover letter", 0.96, 0.98)
-        got = export_letter_pdf(ws, variants["cover_letter"], {"journal": "cover_letter"}, [], os.path.join(folder, "Cover letter.pdf"))
-        files.append(("Cover letter.pdf", "the cover letter" + (" (typeset by prose's pages: Tectonic wasn't available)" if got.get("typeset") == "typst" else "")))
-        if variants.get("cover_letter_todo"):
-            notes.append(f"The cover letter still has {variants['cover_letter_todo']} highlighted paragraph{'s' if variants['cover_letter_todo'] > 1 else ''} to write.")
-        progress.check()
-    # 5. What's in the folder, what else to upload, and what to look at
+    # 5. What's in the folder, what was chosen against the journal's rules, what else to upload, and
+    # what to look at
     stage = "first submission" if plan.get("stage") == "first" else "revision"
     lines = [f"{journal} {stage}: the files to upload, made by prose.", ""]
     lines += [f"{name}: {what}" for name, what in files]
+    if plan.get("changed"):
+        lines += ["", f"Chosen in place of {journal}’s rules (File ▸ Submission Package ▸ Customise in prose):"] + [f"- {c}" for c in plan["changed"]]
     if plan.get("also"):
-        lines += ["", f"{journal} also asks for these, which prose doesn\u2019t make:"] + [f"- {a}" for a in plan["also"]]
+        lines += ["", f"{journal} also asks for these, which prose doesn’t make:"] + [f"- {a}" for a in plan["also"]]
     if plan.get("from") == "unconfirmed":
-        notes.append(f"{journal}\u2019s author pages couldn\u2019t be read directly, so these rules come from summaries of them "
-                     "and the publisher\u2019s general rules: check its instructions before uploading.")
+        notes.append(f"{journal}’s author pages couldn’t be read directly, so these rules come from summaries of them "
+                     "and the publisher’s general rules: check its instructions before uploading.")
     if notes:
         lines += ["", "To look at:"] + [f"- {t}" for t in notes]
     if plan.get("checks"):

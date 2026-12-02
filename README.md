@@ -66,7 +66,8 @@
   go in as they are, cropped to their drawing, with legends lettered the journal's way.
 - **Ready to submit.** **Check for Submission** lists what the journal would send back (word
   limits, missing statements, figures never cited); then export the journal's own LaTeX template,
-  a Word file laid out like its pages, a PDF, or a whole submission package. A UC Davis
+  a Word file laid out like its pages, a PDF, or a whole submission package: the files the journal
+  asks for, named as it asks, or your own choices beside its rules (Customise). A UC Davis
   dissertation template is built in too.
 
 ## Install

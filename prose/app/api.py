@@ -2040,6 +2040,16 @@ class Api:
         threading.Thread(target=work, daemon=True).start()
         return {"job": job, "path": path}
 
+    def package_inventory(self, variants: dict) -> dict:
+        """What the Submission Package's file names depend on in the document's versions (its figures'
+        file types, the supplement's figures): exporting.package_inventory, asked once by its dialog."""
+        return exporting.package_inventory(variants)
+
+    def package_preview(self, plan: dict, inventory: dict) -> list:
+        """The Submission Package's files, named as it would make them (exporting.package_manifest):
+        the dialog's list, [{"name", "what", "group"}]."""
+        return exporting.package_preview(plan, inventory)
+
     def submission_package_start(self, doc_id: str, variants: dict, settings: dict, references: list, name: str,
                                  doc_path: str | None, plan: dict, folder: str | None = None) -> dict | None:
         """The Submission Package (exporting.submission_package) in the background, as an export is:

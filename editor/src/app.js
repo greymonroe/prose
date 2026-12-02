@@ -122,6 +122,7 @@ import { Updates } from "./updates.js";
 import { HIGHLIGHTS, FONT_COLORS, HIGHLIGHT_HEX } from "./colors.js";
 import { baseName, dirName, isAbsolute, joinPath, splitExt } from "./paths.js";
 import { CloseTimer, exportNotes, closesByItself } from "./exportdone.js";
+import { submissionPackage } from "./packagedialog.js";
 import { panelsPlugin, panelsKey, undoPanels, insertPanelLabel, legendAt, fillLegend, addMissingPanels, livenLabels, styleAndLiven, tidyLegend, panelsAttr, figurePanels, compareLegend } from "./panels.js";
 
 const N = schema.nodes;
@@ -1410,6 +1411,8 @@ export class App {
       valuesFile: settings.valuesFile || null, linkedRel: settings.linkedRel || {},
       // (a manuscript's cover letter, and a letter's manuscript, journal and reviewers: letter.js)
       letter: settings.letter || null, forJournal: settings.forJournal || null, reviewers: settings.reviewers || null,
+      // (the Submission Package's choices that differ from each journal's rules: package.js)
+      package: settings.package || null,
       // (a General document's theme: its look, and the fonts it chose, in styles)
       docTheme: settings.docTheme || null, look: settings.look || null,
       // (Word copies with the author details for co-authors to fill in: Export as Word's choice)
@@ -7057,150 +7060,8 @@ export class App {
     return got;
   }
 
-  async submissionPackage() {
-    const j = this.journal();
-    const rules = j.submission || {};
-    // (whether the figures from mosaic have the journal's panel labels: asked of mosaic first, so the
-    // package can put them right before it's made)
-    if (!this.labelStates || this.labelStates.key !== j.key) await this.refreshLabelStates();
-    const issues = this.checkIssues();
-    const relabel = issues.find((i) => i.fix && i.fix.key === "relabelFigures");
-    const errors = issues.filter((i) => i.severity === "error").length, warnings = issues.filter((i) => i.severity === "warning").length;
-    const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
-    const body = document.createElement("div");
-    body.className = "package";
-    const anon = rules.anonymised || "no";
-    body.innerHTML = `<p class="pk-check ${errors ? "bad" : warnings ? "meh" : "good"}">${errors || warnings
-      ? `Check for Submission: ${[errors ? plural(errors, "error") : "", warnings ? plural(warnings, "warning") : ""].filter(Boolean).join(", ")}. <a href="#" class="pk-show">Show them</a>`
-      : "Check for Submission: nothing to fix."}</p>
-      <h3>For</h3><label class="radio"><input type="radio" name="pk-stage" value="first" checked> First submission</label>
-      <label class="radio"><input type="radio" name="pk-stage" value="revision"> Revision</label>
-      <h3>The manuscript as</h3><div class="pk-formats">
-        <label class="check"><input type="checkbox" value="pdf"> PDF</label>
-        <label class="check"><input type="checkbox" value="docx"> Word</label>
-        <label class="check"><input type="checkbox" value="latex" ${j.latex ? "" : "disabled"}> LaTeX${j.latex ? "" : " (no template yet)"}</label></div>
-      ${relabel ? `<label class="check pk-relabel"><input type="checkbox" checked> First give the figures from mosaic ${esc(j.name)}’s panel labels (mosaic makes the copies beside your own files)</label>` : ""}
-      ${anon === "no" ? "" : `<label class="check pk-blind"><input type="checkbox" ${anon === "required" ? "checked disabled" : ""}> A blinded manuscript (no authors) and the title page as a file of its own${anon === "required" ? ` (${esc(j.name)} reviews double-anonymised)` : ` (optional at ${esc(j.name)}: for its double-anonymised review)`}</label>`}
-      <p class="pk-what"></p>`;
-    const stage = () => body.querySelector("input[name=pk-stage]:checked").value;
-    const describe = () => {
-      const r = rules[stage()] || {};
-      const files = `(${r.figure_format === "tif" ? `TIFF, ${r.dpi || 600} dpi` : "the vector PDFs, their text still text"}${r.max_mb ? `, under ${r.max_mb} MB each` : ""})`;
-      const parts = [r.figures === "separate"
-        ? `figures as files of their own ${files}, their legends after the references${r.pdf_embedded ? " (the PDF keeps them in)" : ""}`
-        : r.figures === "both" ? `figures in the manuscript and as files of their own ${files}` : "figures in the manuscript"];
-      if (r.tables === "end") parts.push("tables at the end");
-      if (r.review_copy !== false) parts.push("lines numbered, double-spaced");
-      if (stage() === "revision" && r.marked_up !== false && hasChanges(this.view.state.doc)) parts.push("and a copy with this revision’s changes shown");
-      const names = { pdf: "PDF", docx: "Word", latex: "LaTeX" };
-      const also = (r.also || []).length ? ` ${j.name} also asks for ${r.also.join("; ")}, which prose doesn’t make.` : "";
-      const unsure = rules.from === "unconfirmed" ? ` (Not confirmed: ${j.name}’s author pages couldn’t be read directly. Check them before uploading.)` : "";
-      body.querySelector(".pk-what").textContent = `In it: a clean manuscript (changes accepted, comments left out), ${parts.join(", ")}. ${j.name}’s ${stage() === "first" ? "first submission" : "revision"} prefers ${(r.formats || []).map((f) => names[f]).join(" and ") || "PDF"}.${also}${unsure}`;
-      for (const box of body.querySelectorAll(".pk-formats input")) {
-        if (!box.disabled) box.checked = (r.formats || ["pdf"]).includes(box.value);
-        const no = r.accepts && !r.accepts.includes(box.value) && !box.disabled;
-        const hint = box.parentElement.querySelector(".pk-no");
-        if (hint) hint.remove();
-        if (no) box.parentElement.insertAdjacentHTML("beforeend", ' <span class="pk-no">(not taken at this stage)</span>');
-      }
-    };
-    body.querySelectorAll("input[name=pk-stage]").forEach((r) => { r.onchange = describe; });
-    describe();
-    const show = body.querySelector(".pk-show");
-    let showIssues = false;
-    const ok = await openDialog({ title: `Submission Package for ${j.name}`, body, width: 560,
-      buttons: [{ label: "Cancel", value: false }, { label: "Make the Package", value: true, primary: true }],
-      onOpen: (dlg) => { if (show) show.onclick = (e) => { e.preventDefault(); showIssues = true; dlg.querySelector(".dialog-buttons button").click(); }; },
-      validate: () => (body.querySelectorAll(".pk-formats input:checked").length ? null : "Choose at least one format for the manuscript.") });
-    if (showIssues) { this.checkPane.open(); return null; }
-    if (!ok) return null;
-    if (relabel && body.querySelector(".pk-relabel input")?.checked) {
-      const got = await this.relabelFigures({ quiet: true });
-      if (got && got.error) {
-        const go = await openDialog({ title: "The Figures’ Panel Labels", body: `<p>prose couldn’t give the figures ${esc(j.name)}’s panel labels: ${esc(got.error)}</p><p>Make the package with the figures as they are?</p>`,
-          buttons: [{ label: "Cancel", value: false }, { label: "Make the Package", value: true, primary: true }] });
-        if (!go) return null;
-      }
-    }
-    // (what Check for Submission still finds goes in the package's Read me)
-    const left = this.checkIssues().filter((i) => i.severity === "error" || i.severity === "warning")
-      .map((i) => `${i.severity === "error" ? "Error" : "Warning"}: ${i.text}`);
-    const st = stage(), r = rules[st] || {};
-    const formats = [...body.querySelectorAll(".pk-formats input:checked")].map((b) => b.value);
-    const blind = !!(body.querySelector(".pk-blind input") && body.querySelector(".pk-blind input").checked);
-    // The document's versions: clean; a revision's marked-up copy; blinded, with its title page
-    const doc = this.view.state.doc;
-    const supp = supplementOf(doc);
-    const spec = j.supplement || {};
-    const cleanDoc = cleanCopy(doc);
-    const nums = computeNumbers(cleanDoc);
-    // (the manuscript without its supplement, which goes as a file or files of its own, listing it as
-    // the journal asks: every part numbered as the whole document is)
-    const sec = this.pandocOpts(cleanDoc, supp ? { part: "main" } : {});
-    const variants = { clean: docToPandoc(this.withSupplementList(cleanDoc), this.meta, sec) };
-    if (st === "revision" && r.marked_up !== false && hasChanges(doc)) {
-      const markedDoc = withoutComments(doc);
-      variants.marked = docToPandoc(this.withSupplementList(markedDoc), this.meta, this.pandocOpts(markedDoc, supp ? { part: "main" } : {}));
-      // (and as a PDF with the changes shown, lines numbered: what a response's line numbers can point to)
-      variants.marked_pdf = JSON.parse(JSON.stringify(variants.marked));
-      variants.marked_pdf.meta["prose-markup"] = { t: "MetaString", c: "show" };
-    }
-    if (blind) {
-      const b = blindedCopy(cleanDoc);
-      variants.blinded = docToPandoc(this.withSupplementList(b.doc), blindedMeta(this.meta), this.pandocOpts(b.doc, supp ? { part: "main" } : {}));
-      variants.title_page = docToPandoc(titlePage(cleanDoc, this.meta, b.removed), {}, {});
-    }
-    const suppPlan = { large_tables: [], items: null };
-    if (supp && !supp.linked) {
-      const exp = supplementForExport(withoutExtended(cleanDoc, nums), nums, spec, { submission: true, range: this.figureRange() });
-      variants.supplement = docToPandoc(exp.doc, this.meta, this.pandocOpts(cleanDoc, { part: "supplement" }));
-      suppPlan.large_tables = exp.large;
-      if (spec.files === "each") {
-        const f = itemFiles(cleanDoc, nums, spec);
-        suppPlan.items = { figures: f.figures, tables: f.tables, notes: f.notes.map((x) => ({ label: x.label, name: x.name })) };
-        variants.notes = f.notes.map((x) => docToPandoc(x.doc, this.meta, this.pandocOpts(cleanDoc, { part: "supplement" })));
-      }
-      if (spec.legends_file) { const l = legendsDoc(cleanDoc, nums); if (l) variants.legends = docToPandoc(l, {}, {}); }
-    }
-    // Nature's Extended Data: legends after the references, the figures as files of their own
-    const ed = numberingStyle.extended ? extendedParts(cleanDoc, computeNumbers(cleanDoc), labelStyle.bar) : null;
-    if (ed) {
-      const edBlocks = docToPandoc(ed.legends, {}, {}).blocks;
-      for (const v of ["clean", "marked", "blinded"]) if (variants[v]) variants[v].blocks.push(...JSON.parse(JSON.stringify(edBlocks)));
-      variants.extended = docToPandoc(ed.figures, {}, { legendTitles: true });
-    }
-    if (supp && !supp.linked) variants.supplement = docToPandoc(withoutExtended(cleanDoc), this.meta, this.pandocOpts(cleanDoc, { part: "supplement" }));
-    else if (supp) variants.supplement = await this.linkedSupplementPandoc(false, true);
-    // The cover letter (File ▸ Cover Letter…): its fields as the manuscript is now, for this journal
-    if (this.settings.letter && this.settings.letter.file) {
-      try {
-        const got = await call("read_linked_document", this.docId, this.linkedPath(this.settings.letter.file), false);
-        if (got && !got.error) {
-          let { doc: ldoc } = pandocToDoc(got.pandoc);
-          const st0 = EditorState.create({ schema, doc: ldoc });
-          const res = updateValues(st0, { [MANUSCRIPT]: { values: fieldValues({ title: this.titleText(cleanDoc), journal: j }) } }, { track: false });
-          if (res) ldoc = st0.apply(res.tr).doc;
-          variants.cover_letter = docToPandoc(cleanCopy(ldoc), {}, { meta: this.letterMeta(this.settings.journal) });
-          variants.cover_letter_todo = placeholdersLeft(ldoc);
-        }
-      } catch { /* (no letter: the package without one) */ }
-    }
-    const first = (Array.isArray(this.meta.authors) && this.meta.authors[0]) || {};
-    const plan = { stage: st, formats, review_copy: r.review_copy !== false, figures: r.figures || "embedded", figure_format: r.figure_format || "pdf",
-      dpi: r.dpi || 600, naming: r.naming || "Fig{n}", tables: r.tables || "text", journal: j.name, pdf_embedded: !!r.pdf_embedded,
-      surname: first.family || first.name || "", max_mb: r.max_mb || null, also: r.also || [], from: rules.from || "confirmed",
-      supplement_title: labelStyle.supp.title, supplement_formats: spec.formats || ["pdf"], supplement_files: spec.files || "one",
-      supplement_items: suppPlan.items, large_tables: suppPlan.large_tables, guide: !!spec.guide,
-      data_files: supp && !supp.linked ? dataFiles(cleanDoc, nums, spec) : (this.linkedDataFiles || []), checks: left };
-    if (formats.includes("latex") && this.journal().latex && !(await this.templateFilesReady())) return null;
-    let job;
-    try {
-      job = await call("submission_package_start", this.docId, variants, this.renderSettings(doc), this.exportReferences(doc), this.name, this.path || null, plan, this.packageFolder || null);
-    } catch (e) {
-      return message("Couldn't make the package", e.message);
-    }
-    return job ? this.exportPanel("package", job) : null;
-  }
+  // (File ▸ Submission Package…: its dialog, the versions of the document and the plan, packagedialog.js)
+  submissionPackage() { return submissionPackage(this); }
 
   exportPanel(kind, job) {
     const what = { pdf: "PDF", docx: "Word document", latex: "LaTeX package", package: "submission package", languagetool: "LanguageTool", wordnet: "thesaurus" }[kind];
