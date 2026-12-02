@@ -57,6 +57,9 @@
 - **Everything a writer expects.** A ribbon that follows what you select, Track Changes and comments, Find and
   Replace, styles, tables, equations, a thesaurus, and grammar and spelling checks. Paste from Word
   and Google Docs, and copy back into Word.
+- **Your co-authors one step away.** **File ▸ Copy Co-author Emails** lists every author in
+  Document Info with their email: copy the addresses into your mail app, or start a new email to
+  them there with the manuscript's title as the subject.
 - **Citations from your library.** Search Zotero, Paperpile or a BibTeX file as you write; check
   references against Crossref and PubMed, and find preprints that have since been published.
 - **Figures placed exactly as they are.** PDFs from R or [mosaic](https://github.com/matthewwdavis/mosaic)

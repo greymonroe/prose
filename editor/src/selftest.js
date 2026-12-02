@@ -686,6 +686,17 @@ export async function scene(app, which) {
     await new Promise((r) => setTimeout(r, 300));
     const box = document.querySelector("dialog[open] .pr-notes");
     if (box) box.value = "Pasting a table from Excel froze the window for a few seconds.";
+  } else if (which === "coauthor-emails" || which === "coauthor-emails-dark") {
+    // File ▸ Copy Co-author Emails (coauthoremails.js): one author without an email, one address
+    // twice, you unticked; -dark in the dark theme
+    await app.setTheme({ theme: which.endsWith("-dark") ? "dark" : "light", pageWhite: false, accent: "blue" });
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, schema.text("Leaf area in etiolated pistachio trees"))]));
+    app.prefs.letterhead = { ...(app.prefs.letterhead || {}), name: "Matthew Davis", email: "" };
+    app.meta = { authors: [{ given: "Matthew", family: "Davis", email: "mwdavis@example.edu" }, { given: "Ana", family: "López", email: "alopez@example.edu" },
+      { given: "Li", family: "Wei" }, { given: "Sam", family: "Lee", email: "slee@example.org" }, { given: "Jo", family: "Kim, Jr.", email: "ALOPEZ@example.edu" },
+      { given: "Ann", family: "Smith", email: "asmith@example.ac.uk" }] };
+    app.run("coauthorEmails");   // (left open for the picture)
+    await new Promise((r) => setTimeout(r, 300));
   } else if (which === "menubar") {
     // The menus as Windows and Linux have them: a bar in the window, File open
     await app.sampleDocument();
@@ -4452,6 +4463,93 @@ export async function runSelfTest(app) {
     app.dirty = false;
     const r = { grid, written, kept, fields, compared, sized, moved, returned };
     return Object.values(r).every(Boolean) || JSON.stringify({ ...r, heads, labels: labels.slice(0, 12), copied, rows, inSupp, mainFigs });
+  });
+
+  await check("File ▸ Copy Co-author Emails: each author in order, ticked, with their address (none: greyed, and Add in Document Info opens it at their email box; you: unticked; an address twice: once); Copy puts “Name <address>, …” on the clipboard; New Email asks for an email to them with the title as its subject; Document Info's Copy Emails… lists the authors as typed there; no authors: Document Info offered", async () => {
+    // (Matthew, 2 Dec 2026: coauthoremails.js; the copy and the email stay in prose while testing: api.py copied_text, mailed_url)
+    const top = () => [...document.querySelectorAll("dialog[open]")].at(-1);
+    const titled = (re) => () => !!top() && re.test(top().querySelector("h2").textContent);
+    const until = async (cond, ms = 4000) => { for (let i = 0; i < ms / 50 && !cond(); i += 1) await wait(50); return !!cond(); };
+    const press = (dlg, label) => { const b = dlg && [...dlg.querySelectorAll("button")].find((x) => x.textContent === label); if (b) b.click(); return !!b; };
+    const listed = (dlg) => [...dlg.querySelectorAll(".ce-row")].map((r) => `${r.querySelector(".ce-name").textContent}|${r.querySelector("input").checked ? "ticked" : "-"}${r.classList.contains("ce-off") ? "|greyed" : ""}`);
+    app.prefs.last_journal = "nature";
+    app.dirty = false;
+    await app.newDocument(true);
+    const t = (text) => schema.text(text);
+    v.dispatch(v.state.tr.replaceWith(0, v.state.doc.content.size, [N.title.create(null, t("Leaf area – a study")), N.paragraph.create(null, t("The trees grew."))]));
+    const letterhead = app.prefs.letterhead;
+    app.prefs.letterhead = { name: "Sam Lee", email: "sam@z.org" };
+    app.meta = { authors: [{ given: "Jane", family: "Doe", email: "jane@x.edu", affiliation: "1" }, { given: "John", family: "Roe", affiliation: "1" },
+      { given: "Ana", family: "López, Jr.", email: "ana@y.org", affiliation: "1" }, { given: "Li", family: "Wei", email: "JANE@x.edu", affiliation: "1" },
+      { given: "Sam", family: "Lee", email: "sam@z.org", affiliation: "1" }], affiliations: [{ id: "1", name: "A University" }] };
+    const got = {};
+    try {
+      got.menu = app.menuSpec().find((m) => m.title === "File").items.some((i) => i.title === "Copy Co-author Emails…" && i.action === "coauthorEmails");
+      // 1. The list, then Copy
+      let opening = app.run("coauthorEmails");
+      await until(titled(/Co-author emails/));
+      let dlg = top();
+      const rows = listed(dlg);
+      got.listed = JSON.stringify(rows) === JSON.stringify(["Jane Doe|ticked", "John Roe|-|greyed", "Ana López, Jr.|ticked", "Li Wei|-|greyed", "Sam Lee (you)|-"]) || rows;
+      press(dlg, "Copy");
+      const said = await opening;
+      const copied = (await call("copied_text")) || {};
+      got.copied = copied.text === 'Jane Doe <jane@x.edu>, "Ana López, Jr." <ana@y.org>' || copied.text;
+      got.said = said === "Copied 2 addresses (paste them into To in your mail app)" || said;
+      // 2. New Email, yourself ticked too
+      opening = app.run("coauthorEmails");
+      await until(titled(/Co-author emails/));
+      dlg = top();
+      dlg.querySelectorAll(".ce-row input")[4].click();
+      press(dlg, "New Email");
+      await opening;
+      const url = await call("mailed_url");
+      got.mailed = url === "mailto:jane@x.edu,ana@y.org,sam@z.org?subject=Leaf%20area%20%E2%80%93%20a%20study" || url;
+      // 3. Add in Document Info: Document Info at John's email box; typed there and OK, the list again with him ticked
+      opening = app.run("coauthorEmails");
+      await until(titled(/Co-author emails/));
+      press(top(), "Add in Document Info");
+      await until(titled(/Document Information/));
+      dlg = top();
+      const box = document.activeElement;
+      got.atEmail = !!box && box.classList.contains("email") && box.closest(".author-card")?.querySelector(".given").value === "John";
+      if (got.atEmail) box.value = "john@y.org";
+      press(dlg, "OK");
+      await until(titled(/Co-author emails/));
+      dlg = top();
+      got.again = (app.meta.authors[1].email === "john@y.org" && listed(dlg)[1] === "John Roe|ticked") || listed(dlg);
+      press(dlg, "Cancel");
+      await opening;
+      // 4. Document Info's Copy Emails…: the authors as typed there now (not yet OK'd)
+      opening = app.run("docInfo");
+      await until(titled(/Document Information/));
+      const info = top();
+      info.querySelector(".author-card .email").value = "jane.doe@x.edu";
+      info.querySelector(".copy-emails").click();
+      await until(() => top() !== info && titled(/Co-author emails/)());
+      dlg = top();
+      got.fromInfo = (dlg !== info && listed(dlg)[3] === "Li Wei|ticked" && dlg.querySelector(".ce-email").textContent === "jane.doe@x.edu") || listed(dlg);
+      press(dlg, "Copy");
+      await until(() => top() === info && !!info.querySelector(".copy-emails-said").textContent);
+      const besides = info.querySelector(".copy-emails-said").textContent, again = (await call("copied_text")) || {};
+      got.copiedFromInfo = (besides === "Copied 4 addresses (paste them into To in your mail app)"
+        && again.text === 'Jane Doe <jane.doe@x.edu>, John Roe <john@y.org>, "Ana López, Jr." <ana@y.org>, Li Wei <JANE@x.edu>') || `${besides} / ${again.text}`;
+      press(info, "Cancel");
+      await opening;
+      got.infoKept = app.meta.authors[0].email === "jane@x.edu";
+      // 5. No authors: said, with Document Info offered
+      app.meta = {};
+      opening = app.run("coauthorEmails");
+      await until(titled(/Co-author emails/));
+      dlg = top();
+      got.none = /no authors in Document Info/.test(dlg.textContent) && [...dlg.querySelectorAll("button")].some((b) => b.textContent === "Open Document Info");
+      press(dlg, "Cancel");
+      await opening;
+    } finally {
+      app.prefs.letterhead = letterhead;
+      app.dirty = false;
+    }
+    return Object.values(got).every((x) => x === true) || JSON.stringify(got);
   });
 
   await check("Filling the page: a figure that doesn't fit where it's placed prints at the top of the next page and the text carries on, said under the figure; Keep Here prints it where it is", async () => {
