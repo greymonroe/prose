@@ -13,6 +13,7 @@ import { computeNumbers, labelStyle, numberingStyle } from "./numbering.js";
 import { supplementOf, supplementForExport, itemFiles, listItems, dataFiles, legendsDoc, extendedParts, withoutExtended, citeLists } from "./supplement.js";
 import { clean as cleanCopy, withoutComments, hasChanges, blinded as blindedCopy, titlePage, blindedMeta } from "./submission.js";
 import { updateValues } from "./datalinks.js";
+import { withoutLeftOut } from "./leaveout.js";
 import { fieldValues, placeholdersLeft, MANUSCRIPT } from "./letter.js";
 import { openDialog, message, esc } from "./dialogs.js";
 import {
@@ -23,7 +24,7 @@ import {
 // 1. The document's parts for a package: its clean copy, and its supplement (its own, or its file's,
 // read with the manuscript's numbers) with what can go as files of their own; Nature's Extended Data
 async function gather(app, j) {
-  const doc = app.view.state.doc;
+  const doc = withoutLeftOut(app.view.state.doc).doc;   // (what's left out goes in no file: leaveout.js)
   const cleanDoc = cleanCopy(doc);
   const nums = computeNumbers(cleanDoc);
   const spec = j.supplement || {};
@@ -37,7 +38,7 @@ async function gather(app, j) {
     else {
       const main = app.mainIndex(doc);
       const scope = (fn) => { const saved = numberingStyle.linked; numberingStyle.linked = main; try { return fn(); } finally { numberingStyle.linked = saved; } };
-      const sdoc = cleanCopy(got.doc);
+      const sdoc = cleanCopy(withoutLeftOut(got.doc).doc);
       const mainCites = citeLists(doc).main;
       const own = citeLists(sdoc).supp.filter((k) => !mainCites.includes(k));
       app.linkedReferences = got.references;
@@ -81,7 +82,7 @@ function contextOf(app, j, g) {
 // 2. The versions of the document these choices need (probe: only those the file names depend on)
 async function variantsFor(app, j, stage, opts, ctx, g, probe = false) {
   const flags = probe ? { supplement: true, extended: true } : variantFlags(opts, stage, ctx);
-  const doc = app.view.state.doc;
+  const doc = withoutLeftOut(app.view.state.doc).doc;
   const spec = j.supplement || {};
   // (the manuscript without its supplement, which goes as a file or files of its own, listing it as
   // the journal asks: every part numbered as the whole document is)
@@ -405,7 +406,7 @@ export async function submissionPackage(app) {
   const plan = planOf(opts, j, stage, g.s ? g.s.info : {}, { ...extra(), checks: left, changed: changedLines(defaults, opts, j, stage, ctx) });
   if (opts.formats.includes("latex") && j.latex && !(await app.templateFilesReady())) return null;
   const variants = await variantsFor(app, j, stage, opts, ctx, g);
-  const doc = app.view.state.doc;
+  const doc = withoutLeftOut(app.view.state.doc).doc;
   let job;
   try {
     job = await call("submission_package_start", app.docId, variants, app.renderSettings(doc), app.exportReferences(doc), app.name, app.path || null, plan, app.packageFolder || null);

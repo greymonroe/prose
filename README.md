@@ -57,6 +57,10 @@
 - **Everything a writer expects.** A ribbon that follows what you select, Track Changes and comments, Find and
   Replace, styles, tables, equations, a thesaurus, and grammar and spelling checks. Paste from Word
   and Google Docs, and copy back into Word.
+- **Leave Out without deleting.** ⌘/ (Format ▸ Leave Out) leaves out the paragraph you're in, or
+  exactly what you've selected, a whole figure or table included. It stays in your document, light
+  grey with a % in the margin, but it isn't printed, exported, counted or numbered, and a reference
+  cited only there isn't in the reference list. ⌘/ again puts it back.
 - **Your co-authors one step away.** **File ▸ Copy Co-author Emails** lists every author in
   Document Info with their email: copy the addresses into your mail app, or start a new email to
   them there with the manuscript's title as the subject.

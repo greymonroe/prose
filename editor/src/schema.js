@@ -11,6 +11,8 @@ import { tableNodes } from "prosemirror-tables";
 import { addSuggestionMarks } from "@handlewithcare/prosemirror-suggest-changes";
 
 const SUGGESTIONS = "insertion modification deletion";
+// (and Leave Out on a whole block: a figure, table or equation left out, leaveout.js)
+const BLOCK_MARKS = `${SUGGESTIONS} leftout`;
 
 // A paragraph's alignment from pasted HTML: prose's own (data-align), else centred or right-aligned
 // text from Word or Google Docs (their left and justified are the document's own)
@@ -28,7 +30,7 @@ const nodes = {
   // The Supplementary Information, where there is one, comes last: in the document (supplement), or
   // in a file of its own the document links to (supplement_link). A supplement's own file holds only it.
   // (info: Document Info as it stands, for the editor's history: app.commitInfo, authorblock.js)
-  doc: { content: "title? abstract? (block+ (supplement | supplement_link)? | supplement)", marks: SUGGESTIONS, attrs: { info: { default: null } } },
+  doc: { content: "title? abstract? (block+ (supplement | supplement_link)? | supplement)", marks: BLOCK_MARKS, attrs: { info: { default: null } } },
 
   // The title and abstract sit at the top of the document but are written into its metadata
   title: {
@@ -61,14 +63,14 @@ const nodes = {
   // it is (bash, R, python…), for the reader
   code_block: {
     group: "block", content: "text*", code: true, defining: true,
-    marks: `${SUGGESTIONS} comment lineref`,
+    marks: `${SUGGESTIONS} comment lineref leftout`,
     attrs: { lang: { default: "" } },
     parseDOM: [{ tag: "pre", preserveWhitespace: "full", getAttrs: (dom) => ({ lang: dom.dataset.lang || "" }) }],
     toDOM: (node) => ["pre", { class: "code-box", "data-lang": node.attrs.lang || "", spellcheck: "false" }, ["code", 0]],
   },
   blockquote: {
     group: "block", content: "block+", defining: true,
-    marks: SUGGESTIONS,   // (Track Changes on a whole block inside it)
+    marks: BLOCK_MARKS,   // (Track Changes on a whole block inside it)
     parseDOM: [{ tag: "blockquote" }],
     toDOM: () => ["blockquote", 0],
   },
@@ -87,7 +89,7 @@ const nodes = {
   },
   list_item: {
     content: "paragraph block*", defining: true,
-    marks: SUGGESTIONS,   // (Track Changes on a whole block inside it)
+    marks: BLOCK_MARKS,   // (Track Changes on a whole block inside it)
     parseDOM: [{ tag: "li" }],
     toDOM: () => ["li", 0],
   },
@@ -150,7 +152,7 @@ const nodes = {
   // starting sfig-, stbl-, seq-, sdata- (supplement.js keeps them so as things move in and out).
   supplement: {
     content: "(block | data_file)+", defining: true, isolating: true,
-    marks: SUGGESTIONS,   // (Track Changes on a whole block inside it)
+    marks: BLOCK_MARKS,   // (Track Changes on a whole block inside it)
     parseDOM: [{ tag: "section.prose-supplement" }],
     toDOM: () => ["section", { class: "prose-supplement" }, 0],
   },
@@ -261,7 +263,7 @@ const nodes = {
     toDOM: () => ["div", { class: "page-break" }],
   },
   landscape: {
-    group: "block", content: "block+", defining: true, marks: SUGGESTIONS,
+    group: "block", content: "block+", defining: true, marks: BLOCK_MARKS,
     parseDOM: [{ tag: "section.landscape" }],
     toDOM: () => ["section", { class: "landscape" }, 0],
   },
@@ -354,6 +356,13 @@ const nodes = {
 
 // 2. Marks (their order is how they nest: earlier wraps later)
 const baseMarks = {
+  // Leave Out (Format ▸ Leave Out, ⌘/: leaveout.js): text kept in the document, shown grey, that no
+  // export, page or count has. On a whole block (a figure, table or equation: the mark on the block
+  // itself) the block is wrapped in a div
+  leftout: {
+    parseDOM: [{ tag: "span.leftout" }, { tag: "div.leftout-block" }],
+    toDOM: (mark, inline) => (inline ? ["span", { class: "leftout" }, 0] : ["div", { class: "leftout-block" }, 0]),
+  },
   link: {
     attrs: { href: {}, title: { default: null } }, inclusive: false,
     parseDOM: [{ tag: "a[href]", getAttrs: (dom) => ({ href: dom.getAttribute("href"), title: dom.getAttribute("title") }) }],
@@ -465,9 +474,12 @@ for (const name of ["insertion", "deletion"]) {
 }
 
 // Suggestion marks first, so they wrap the text they change; then the rest in order
+// (Leave Out outermost: a left-out stretch is one span, whatever is inside it)
 const ordered = {};
-for (const name of ["link", "insertion", "deletion", "modification"]) ordered[name] = withSuggestions[name];
+for (const name of ["leftout", "link", "insertion", "deletion", "modification"]) ordered[name] = withSuggestions[name];
 for (const [name, spec] of Object.entries(withSuggestions)) if (!(name in ordered)) ordered[name] = spec;
+// (inline code takes no other mark, but can be left out)
+ordered.code = { ...ordered.code, excludes: Object.keys(ordered).filter((n) => n !== "leftout").join(" ") };
 
 export const schema = new Schema({ nodes, marks: ordered });
 

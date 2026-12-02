@@ -280,6 +280,7 @@ export function citeLists(doc) {
   const s = supplementOf(doc);
   const main = [], supp = [], seenMain = new Set(), seenSupp = new Set();
   doc.descendants((n, pos) => {
+    if (n.marks.some((m) => m.type.name === "leftout")) return false;   // (left out: leaveout.js)
     if (n.type !== N.citation) return true;
     const inSupp = s && !s.linked && pos > s.pos;
     for (const k of n.attrs.keys || []) {

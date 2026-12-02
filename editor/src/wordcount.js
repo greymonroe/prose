@@ -26,6 +26,11 @@
 import { isBackMatter } from "./headings.js";
 import { sectionMarks } from "./structure.js";
 import { computeNumbers, numberingStyle, xrefLabel } from "./numbering.js";
+import { allLeftOut, leftOut } from "./leaveout.js";
+
+// What isn't counted: text a tracked change deleted, and what's left out (Format ▸ Leave Out:
+// leaveout.js), a paragraph all left out included
+const uncounted = (n) => !!n.marks && (n.marks.some((m) => m.type.name === "deletion" || m.type.name === "leftout") || (n.isTextblock && allLeftOut(n)));
 
 const METHODS = /^(materials and methods|materials & methods|methods and materials|methods|online methods|experimental procedures|star\s*methods)$/i;
 const SUMMARY = /^(significance|significance statement|author summary|article summary|short summary|plain language summary|lay summary|etoc|etoc blurb|in brief)$/i;
@@ -94,7 +99,7 @@ const plus = (a, b) => { a.spaces += b.spaces; a.nospaces += b.nospaces; return 
 export function titleText(node) {
   let out = "";
   node.descendants((d) => {
-    if (d.marks && d.marks.some((m) => m.type.name === "deletion")) return false;
+    if (uncounted(d)) return false;
     const t = d.type.name;
     if (t === "citation" || t === "footnote" || t === "tnote_ref" || t === "legend_prompt") { out += GONE; return false; }
     if (d.isText) out += d.text;
@@ -207,7 +212,7 @@ export function countParts(doc, meta = {}, rules = {}, how = {}) {
       c.sections.push(span);
     }
     if (span) span.end = index + 1;
-    if (n.marks && n.marks.some((m) => m.type.name === "deletion")) return;
+    if (uncounted(n)) return;
     const b = info(n);
     c.total += b.all;
     plus(c.chars.total, b.allChars);
@@ -223,6 +228,7 @@ export function countParts(doc, meta = {}, rules = {}, how = {}) {
         c.supplement = b.all;
         c.chars.supplement = { ...b.allChars };
         n.descendants((d) => {
+          if (uncounted(d)) return false;
           if (d.type.name === "figure" || d.type.name === "table_figure") {
             const fb = d.type.name === "figure" ? info(d) : info(d.firstChild);
             if (d.attrs.id) { c.items.set(d.attrs.id, fb.words); c.itemChars.set(d.attrs.id, fb.chars); }
@@ -283,14 +289,14 @@ export const methodsInMain = (rules) => !!rules && rules.methods === true;
 // it) and keys (the references its citations cite)
 function blockInfo(n, wc, txt, cite, nums) {
   const keys = [], figures = [];
-  n.descendants((d) => { if (d.type.name === "citation") for (const k of d.attrs.keys) keys.push(k); return true; });
+  n.descendants((d) => { if (leftOut(d)) return false; if (d.type.name === "citation") for (const k of d.attrs.keys) keys.push(k); return true; });
   const all = wc(txt(n));
   const allChars = charsIn(n, cite, false, nums);
   if (n.isTextblock) return { words: all, all, chars: allChars, allChars, figures, keys };
   let text = "";
   n.descendants((d) => {
+    if (uncounted(d)) return false;
     if (d.type.name === "figure" || d.type.name === "table_figure") { figures.push(d); return false; }
-    if (d.marks && d.marks.some((m) => m.type.name === "deletion")) return false;
     if (d.type.name === "citation") { if (cite) text += ` ${cite(d)} `; return false; }
     if (d.isText) text += d.text;
     else if (d.isLeaf) text += leafShown(d, nums);
@@ -311,7 +317,7 @@ function charsIn(n, cite, skipFigures, nums = null) {
   if (n.inlineContent) { one(n); return out; }   // (a paragraph, a heading, a footnote)
   n.descendants((d) => {
     if (skipFigures && (d.type.name === "figure" || d.type.name === "table_figure")) return false;
-    if (d.marks && d.marks.some((m) => m.type.name === "deletion")) return false;
+    if (uncounted(d)) return false;
     if (d.isTextblock) { one(d); return false; }
     return true;
   });
@@ -350,7 +356,7 @@ export function countRangeFull(doc, ranges, how = {}) {
     if (to <= from) continue;
     total += words(cite ? textBetween(doc, from, to, cite, "", true, nums) : withoutTypedCitations(textBetween(doc, from, to, null, "", true, nums)));
     doc.nodesBetween(from, to, (n, pos) => {
-      if (n.marks && n.marks.some((m) => m.type.name === "deletion")) return false;
+      if (uncounted(n)) return false;
       if (!n.isTextblock) return true;
       const start = pos + 1, a = Math.max(from, start) - start, b = Math.min(to, start + n.content.size) - start;
       if (b > a) {
@@ -381,7 +387,7 @@ function leafShown(n, nums = null) {
 function textBetween(doc, from, to, cite = null, gone = "", pad = true, nums = null) {
   let out = "";
   doc.nodesBetween(from, to, (n, pos) => {
-    if (n.marks && n.marks.some((m) => m.type.name === "deletion")) return false;
+    if (uncounted(n)) return false;
     if (n.type.name === "citation") { out += cite ? (pad ? ` ${cite(n)} ` : cite(n)) : gone; return false; }
     if (n.isText) out += n.text.slice(Math.max(0, from - pos), Math.max(0, to - pos));
     else if (n.isLeaf) out += leafShown(n, nums);

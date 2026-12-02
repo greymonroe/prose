@@ -17,7 +17,7 @@ import { Plugin, PluginKey } from "prosemirror-state";
 import { closeHistory } from "prosemirror-history";
 import { suggestChangesKey } from "@handlewithcare/prosemirror-suggest-changes";
 import { schema } from "./schema.js";
-import { computeNumbers, idKind, numberOf, standingTarget, xrefLabel, deletionKnown } from "./numbering.js";
+import { computeNumbers, idKind, numberOf, standingTarget, xrefLabel, deletionKnown, isLeftOut } from "./numbering.js";
 import { Fragment } from "prosemirror-model";
 import { blockText, panelGroup, linkPass, planBare, writtenOut } from "./figrefs.js";
 
@@ -30,7 +30,8 @@ const LOSABLE = new Set(["fig", "tbl", "eq", "sfig", "stbl", "seq"]);
 export function itemsIn(doc) {
   const out = [];
   doc.descendants((n, pos) => {
-    if (ITEM_TYPES.has(n.type.name) && n.attrs.id && !n.marks.some((m) => m.type.name === "deletion")) {
+    // (one left out, leaveout.js, is as good as gone: its references show ??)
+    if (ITEM_TYPES.has(n.type.name) && n.attrs.id && !n.marks.some((m) => m.type.name === "deletion" || m.type.name === "leftout")) {
       out.push({ id: n.attrs.id, kind: idKind(n.attrs.id), pos, node: n });
     }
     return true;
@@ -196,6 +197,8 @@ export function inferLost(doc, nums) {
     // (deleted while prose had the document open: its standing is a figure put in after it, never
     // one that was there and took its number as the rest renumbered; no guess: lost till then)
     if (deletionKnown(g.target) && !g.standing) continue;
+    // (one left out is still there: its references wait for it to be put back in, leaveout.js)
+    if (isLeftOut(g.target, nums)) continue;
     const to = g.standing || clearWinner(scoreItems(doc, nums, g, { items }));
     if (!to) continue;
     choices[g.target] = to;

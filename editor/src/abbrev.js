@@ -47,11 +47,12 @@ export function definitions(own = [], personal = []) {
   return map;
 }
 
-// 2. A block's text (one character a position; anything not plain text, or in code or a link, as OBJ)
+// 2. A block's text (one character a position; anything not plain text, or in code or a link, deleted
+// or left out (leaveout.js: it doesn't print, so it isn't where an abbreviation is first used), as OBJ)
 function blockText(block) {
   let s = "";
   block.forEach((child) => {
-    if (child.isText) s += child.marks.some((m) => m.type === M.code || m.type === M.link || m.type.name === "deletion") ? OBJ.repeat(child.text.length) : child.text;
+    if (child.isText) s += child.marks.some((m) => m.type === M.code || m.type === M.link || m.type.name === "deletion" || m.type.name === "leftout") ? OBJ.repeat(child.text.length) : child.text;
     else s += OBJ.repeat(child.nodeSize);
   });
   return s;
@@ -81,7 +82,7 @@ export function usesOf(doc, defs, rules = {}, byChapter = false) {
       if (byChapter && node.attrs.level === 1 && !node.attrs.unnumbered && !isBackMatter(node.textContent)) chapter++;
       return false;   // (a heading defines nothing)
     }
-    if (!node.isTextblock) return true;
+    if (!node.isTextblock) return !node.marks.some((m) => m.type.name === "leftout");   // (a figure left out: leaveout.js)
     if (node.type.spec.code) return false;   // (a code box isn't read)
     const $p = doc.resolve(pos + 1);
     let part = "main";

@@ -5,6 +5,7 @@
 
 import { isBackMatter } from "./headings.js";
 import { sectionMarks } from "./structure.js";
+import { allLeftOut } from "./leaveout.js";
 
 // (set by the app) byChapter: a dissertation's; extended: the journal's supplementary figures are
 // its Extended Data figures (Nature, whose Supplementary Information holds no figures); headings:
@@ -49,9 +50,16 @@ export function computeNumbers(doc) {
   let suppEnd = -1, suppLevel = 9;
   // (a part the journal doesn't use is left out of its pages: nothing in it counted)
   const unused = [...sectionMarks(doc)].filter(([, m]) => m.use === "unused").map(([pos, m]) => [pos, m.end]);
+  // (the items left out: still in the document, so their references are never taken by another item, standingTarget)
+  const leftOut = new Set();
   doc.descendants((node, pos) => {
-    const deleted = node.marks.some((m) => m.type.name === "deletion");
-    if (deleted) return false;
+    // (a tracked deletion, and what's left out (leaveout.js), take no number: those after number as if they weren't there)
+    const out = node.marks.some((m) => m.type.name === "leftout") || (node.type.name === "heading" && allLeftOut(node));
+    if (out) {
+      if (node.attrs.id) leftOut.add(node.attrs.id);
+      node.descendants((n) => { if (n.attrs.id) leftOut.add(n.attrs.id); return true; });
+    }
+    if (out || node.marks.some((m) => m.type.name === "deletion")) return false;
     if (unused.some(([a, b]) => pos >= a && pos < b)) return false;
     if (byChapter && startsChapter(node) && pos > suppEnd) {
       chapter++;
@@ -123,7 +131,7 @@ export function computeNumbers(doc) {
   // (by chapter, or a supplement with its own list: the reference numbers where a position is)
   const citeAt = citeBy.length > 1 ? (pos) => { let m = citeBy[0][1]; for (const [start, map] of citeBy) if (start <= pos) m = map; return m; }
     : byChapter ? () => citeBy[0][1] : null;
-  return { fig, tbl, eq, sfig, stbl, seq, sdata, efig, snote, sec, cite, note, citeAt };
+  return { fig, tbl, eq, sfig, stbl, seq, sdata, efig, snote, sec, cite, note, citeAt, leftOut };
 }
 
 // Every numbered item's number, by id: what a part of the document exported alone needs to number
@@ -238,7 +246,10 @@ export function placedLabel({ fig, figs, start = null, outside = null }, place, 
 // number, which takes them (and is made theirs for good on the next open, lostrefs.js inferLost).
 // A deletion with no record (a document saved before prose kept them) stands for whatever has the
 // number. known: the items seen in the document since it was opened
-export const xrefMemory = { numbers: new Map(), gone: new Map(), known: new Set() };
+// An item left out (leaveout.js) shows ?? as a deleted one does, but it's still there: its references
+// never stand for another item, nor are pointed at one on open (lostrefs.js inferLost), and its number
+// isn't kept (leftOut: its id, as the document last had it, for the copy exports are made from)
+export const xrefMemory = { numbers: new Map(), gone: new Map(), known: new Set(), leftOut: new Set() };
 const REMEMBERED = ["fig", "tbl", "eq", "sfig", "stbl", "seq", "sdata"];
 // (a supplementary figure is numbered as an Extended Data figure in Nature)
 const mapsFor = (kind, nums) => (kind === "sfig" ? [nums.sfig, nums.efig] : [nums[kind]]);
@@ -253,6 +264,7 @@ export function numberOf(target, nums) {
 
 export function rememberNumbers(nums) {
   const present = new Set();
+  xrefMemory.leftOut = new Set(nums.leftOut || []);
   for (const kind of REMEMBERED) for (const m of mapsFor(kind, nums)) for (const [id, n] of m || []) {
     if (idKind(id) === kind) { xrefMemory.numbers.set(id, `${kind}:${n}`); present.add(id); }
   }
@@ -274,7 +286,11 @@ export function resetXrefMemory(saved, gone = null) {
   xrefMemory.gone = new Map(Object.entries(gone && typeof gone === "object" && !Array.isArray(gone) ? gone : {})
     .map(([k, v]) => [k, (Array.isArray(v) ? v : []).map(String)]));
   xrefMemory.known = new Set();
+  xrefMemory.leftOut = new Set();
 }
+
+// Whether the item is left out (in this document, or in the one a copy without it was made from)
+export const isLeftOut = (target, nums) => !!(nums && nums.leftOut && nums.leftOut.has(target)) || xrefMemory.leftOut.has(target);
 
 // Whether prose saw the item deleted (and so knows which items were there then)
 export const deletionKnown = (target) => xrefMemory.gone.has(target);
@@ -294,6 +310,7 @@ export function referencedGone(doc) {
 export function standingTarget(target, nums) {
   const kind = idKind(target);
   if (!REMEMBERED.includes(kind) || numberOf(target, nums)) return target;
+  if (isLeftOut(target, nums)) return null;
   const last = xrefMemory.numbers.get(target) || "";
   const i = last.indexOf(":");
   if (i < 0 || last.slice(0, i) !== kind) return null;
@@ -311,7 +328,7 @@ export function referencedNumbers(doc, nums = computeNumbers(doc)) {
   const out = {};
   doc.descendants((n) => {
     if (n.type.name === "xref" && n.attrs.target && !(n.attrs.target in out)) {
-      const v = numberOf(n.attrs.target, nums) || xrefMemory.numbers.get(n.attrs.target);
+      const v = numberOf(n.attrs.target, nums) || (!isLeftOut(n.attrs.target, nums) && xrefMemory.numbers.get(n.attrs.target));
       if (v) out[n.attrs.target] = v;
     }
     return true;
